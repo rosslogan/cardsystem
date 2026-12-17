@@ -1,5 +1,5 @@
 import AuthScreen from "./components/AuthScreen";
-import HomeScreen from "./components/HomeScreen";
+import Dashboard from "./components/Dashboard";
 import { useAuth } from "./hooks/useAuth";
 
 export default function App(): JSX.Element {
@@ -17,13 +17,13 @@ export default function App(): JSX.Element {
       {auth.status === "loading" ? (
         <p className="text-sm text-slate-400">Loading session…</p>
       ) : auth.status === "authed" ? (
-        <HomeScreen auth={auth} />
+        <Dashboard auth={auth} />
       ) : (
         <AuthScreen auth={auth} />
       )}
 
       <footer className="mt-auto text-xs text-slate-400">
-        Milestone M0.1 — Postgres-backed sessions, local auth and idle timeout.
+        Milestone M1.0 — workspaces, boards, RBAC and append-only audit.
       </footer>
     </main>
   );

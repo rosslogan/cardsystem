@@ -45,17 +45,6 @@ const cuidLike = z
 export const TimestampSchema = z.string().datetime({ offset: true });
 export type Timestamp = z.infer<typeof TimestampSchema>;
 
-export const CreateWorkspaceSchema = z.object({
-  name: z.string().trim().min(1).max(120),
-});
-export type CreateWorkspaceInput = z.infer<typeof CreateWorkspaceSchema>;
-
-export const CreateBoardSchema = z.object({
-  workspaceId: cuidLike,
-  name: z.string().trim().min(1).max(200),
-});
-export type CreateBoardInput = z.infer<typeof CreateBoardSchema>;
-
 export const CreateListSchema = z.object({
   boardId: cuidLike,
   name: z.string().trim().min(1).max(200),
@@ -170,3 +159,152 @@ export const ApiErrorSchema = z.object({
   message: z.string().optional(),
 });
 export type ApiError = z.infer<typeof ApiErrorSchema>;
+
+// ---------------------------------------------------------------------------
+// Workspaces, boards & RBAC contracts (M1.0)
+// ---------------------------------------------------------------------------
+
+/** Opaque entity identifier (Prisma cuid). */
+export const IdSchema = z
+  .string()
+  .min(1)
+  .max(64)
+  .regex(/^[A-Za-z0-9_-]+$/, "invalid identifier");
+export type Id = z.infer<typeof IdSchema>;
+
+/**
+ * Workspace roles. The creator is OWNER; OWNER/ADMIN may manage members and
+ * update the workspace; MEMBER may view and create boards.
+ */
+export const WorkspaceRoleSchema = z.enum(["OWNER", "ADMIN", "MEMBER"]);
+export type WorkspaceRole = z.infer<typeof WorkspaceRoleSchema>;
+
+/**
+ * Board roles. ADMIN manages the board and its members; MEMBER works on the
+ * board; VIEWER has read-only access.
+ */
+export const BoardRoleSchema = z.enum(["ADMIN", "MEMBER", "VIEWER"]);
+export type BoardRole = z.infer<typeof BoardRoleSchema>;
+
+const EntityNameSchema = z.string().trim().min(1).max(200);
+
+/** A workspace as seen by the requesting user, including their role. */
+export const WorkspaceSchema = z.object({
+  id: IdSchema,
+  name: z.string(),
+  role: WorkspaceRoleSchema,
+  createdAt: TimestampSchema,
+  updatedAt: TimestampSchema,
+});
+export type Workspace = z.infer<typeof WorkspaceSchema>;
+
+export const WorkspaceMemberSchema = z.object({
+  id: IdSchema,
+  userId: IdSchema,
+  email: EmailSchema,
+  name: z.string().nullable(),
+  role: WorkspaceRoleSchema,
+  createdAt: TimestampSchema,
+});
+export type WorkspaceMember = z.infer<typeof WorkspaceMemberSchema>;
+
+export const CreateWorkspaceSchema = z.object({ name: EntityNameSchema });
+export type CreateWorkspaceInput = z.infer<typeof CreateWorkspaceSchema>;
+
+export const UpdateWorkspaceSchema = z.object({ name: EntityNameSchema });
+export type UpdateWorkspaceInput = z.infer<typeof UpdateWorkspaceSchema>;
+
+export const AddWorkspaceMemberSchema = z
+  .object({
+    userId: IdSchema.optional(),
+    email: EmailSchema.optional(),
+    role: z.enum(["ADMIN", "MEMBER"]),
+  })
+  .refine((v) => Boolean(v.userId) !== Boolean(v.email), {
+    message: "provide exactly one of userId or email",
+    path: ["userId"],
+  });
+export type AddWorkspaceMemberInput = z.infer<typeof AddWorkspaceMemberSchema>;
+
+/** A board as seen by the requesting user. `role` is null when access is via
+ * the parent workspace rather than a direct board membership. */
+export const BoardSchema = z.object({
+  id: IdSchema,
+  workspaceId: IdSchema,
+  name: z.string(),
+  role: BoardRoleSchema.nullable(),
+  createdAt: TimestampSchema,
+  updatedAt: TimestampSchema,
+});
+export type Board = z.infer<typeof BoardSchema>;
+
+export const BoardMemberSchema = z.object({
+  id: IdSchema,
+  userId: IdSchema,
+  email: EmailSchema,
+  name: z.string().nullable(),
+  role: BoardRoleSchema,
+  createdAt: TimestampSchema,
+});
+export type BoardMember = z.infer<typeof BoardMemberSchema>;
+
+export const CreateBoardSchema = z.object({
+  workspaceId: IdSchema,
+  name: EntityNameSchema,
+});
+export type CreateBoardInput = z.infer<typeof CreateBoardSchema>;
+
+export const UpdateBoardSchema = z.object({ name: EntityNameSchema });
+export type UpdateBoardInput = z.infer<typeof UpdateBoardSchema>;
+
+export const AddBoardMemberSchema = z
+  .object({
+    userId: IdSchema.optional(),
+    email: EmailSchema.optional(),
+    role: BoardRoleSchema,
+  })
+  .refine((v) => Boolean(v.userId) !== Boolean(v.email), {
+    message: "provide exactly one of userId or email",
+    path: ["userId"],
+  });
+export type AddBoardMemberInput = z.infer<typeof AddBoardMemberSchema>;
+
+// Response envelopes
+
+export const WorkspaceListResponseSchema = z.object({
+  workspaces: z.array(WorkspaceSchema),
+});
+export type WorkspaceListResponse = z.infer<typeof WorkspaceListResponseSchema>;
+
+export const WorkspaceResponseSchema = z.object({ workspace: WorkspaceSchema });
+export type WorkspaceResponse = z.infer<typeof WorkspaceResponseSchema>;
+
+export const WorkspaceDetailResponseSchema = z.object({
+  workspace: WorkspaceSchema,
+  members: z.array(WorkspaceMemberSchema),
+});
+export type WorkspaceDetailResponse = z.infer<typeof WorkspaceDetailResponseSchema>;
+
+export const WorkspaceMemberResponseSchema = z.object({
+  member: WorkspaceMemberSchema,
+  created: z.boolean(),
+});
+export type WorkspaceMemberResponse = z.infer<typeof WorkspaceMemberResponseSchema>;
+
+export const BoardListResponseSchema = z.object({ boards: z.array(BoardSchema) });
+export type BoardListResponse = z.infer<typeof BoardListResponseSchema>;
+
+export const BoardResponseSchema = z.object({ board: BoardSchema });
+export type BoardResponse = z.infer<typeof BoardResponseSchema>;
+
+export const BoardDetailResponseSchema = z.object({
+  board: BoardSchema,
+  members: z.array(BoardMemberSchema),
+});
+export type BoardDetailResponse = z.infer<typeof BoardDetailResponseSchema>;
+
+export const BoardMemberResponseSchema = z.object({
+  member: BoardMemberSchema,
+  created: z.boolean(),
+});
+export type BoardMemberResponse = z.infer<typeof BoardMemberResponseSchema>;

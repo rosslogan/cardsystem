@@ -2,13 +2,29 @@ import {
   ApiErrorSchema,
   AuthConfigResponseSchema,
   AuthSuccessResponseSchema,
+  BoardDetailResponseSchema,
+  BoardListResponseSchema,
+  BoardMemberResponseSchema,
+  BoardResponseSchema,
   HealthResponseSchema,
   LogoutResponseSchema,
   MeResponseSchema,
+  WorkspaceDetailResponseSchema,
+  WorkspaceListResponseSchema,
+  WorkspaceMemberResponseSchema,
+  WorkspaceResponseSchema,
   type AuthConfigResponse,
   type AuthSuccessResponse,
+  type BoardDetailResponse,
+  type BoardListResponse,
+  type BoardMemberResponse,
+  type BoardResponse,
   type HealthResponse,
   type MeResponse,
+  type WorkspaceDetailResponse,
+  type WorkspaceListResponse,
+  type WorkspaceMemberResponse,
+  type WorkspaceResponse,
 } from "@trello-hipaa/shared";
 
 /**
@@ -29,7 +45,7 @@ export class ApiError extends Error {
 }
 
 interface RequestOptions {
-  method?: "GET" | "POST";
+  method?: "GET" | "POST" | "PATCH";
   body?: unknown;
 }
 
@@ -106,4 +122,72 @@ export function register(
 
 export function logout(): Promise<{ ok: true }> {
   return requestJson("/api/auth/logout", LogoutResponseSchema, { method: "POST" });
+}
+
+// ---------------------------------------------------------------------------
+// Workspaces & boards (M1.0)
+// ---------------------------------------------------------------------------
+
+export function listWorkspaces(): Promise<WorkspaceListResponse> {
+  return requestJson("/api/workspaces", WorkspaceListResponseSchema);
+}
+
+export function createWorkspace(name: string): Promise<WorkspaceResponse> {
+  return requestJson("/api/workspaces", WorkspaceResponseSchema, {
+    method: "POST",
+    body: { name },
+  });
+}
+
+export function getWorkspace(workspaceId: string): Promise<WorkspaceDetailResponse> {
+  return requestJson(`/api/workspaces/${workspaceId}`, WorkspaceDetailResponseSchema);
+}
+
+export function updateWorkspace(workspaceId: string, name: string): Promise<WorkspaceResponse> {
+  return requestJson(`/api/workspaces/${workspaceId}`, WorkspaceResponseSchema, {
+    method: "PATCH",
+    body: { name },
+  });
+}
+
+export function addWorkspaceMember(
+  workspaceId: string,
+  input: { email?: string; userId?: string; role: "ADMIN" | "MEMBER" },
+): Promise<WorkspaceMemberResponse> {
+  return requestJson(`/api/workspaces/${workspaceId}/members`, WorkspaceMemberResponseSchema, {
+    method: "POST",
+    body: input,
+  });
+}
+
+export function listWorkspaceBoards(workspaceId: string): Promise<BoardListResponse> {
+  return requestJson(`/api/workspaces/${workspaceId}/boards`, BoardListResponseSchema);
+}
+
+export function createBoard(workspaceId: string, name: string): Promise<BoardResponse> {
+  return requestJson("/api/boards", BoardResponseSchema, {
+    method: "POST",
+    body: { workspaceId, name },
+  });
+}
+
+export function getBoard(boardId: string): Promise<BoardDetailResponse> {
+  return requestJson(`/api/boards/${boardId}`, BoardDetailResponseSchema);
+}
+
+export function updateBoard(boardId: string, name: string): Promise<BoardResponse> {
+  return requestJson(`/api/boards/${boardId}`, BoardResponseSchema, {
+    method: "PATCH",
+    body: { name },
+  });
+}
+
+export function addBoardMember(
+  boardId: string,
+  input: { email?: string; userId?: string; role: "ADMIN" | "MEMBER" | "VIEWER" },
+): Promise<BoardMemberResponse> {
+  return requestJson(`/api/boards/${boardId}/members`, BoardMemberResponseSchema, {
+    method: "POST",
+    body: input,
+  });
 }
