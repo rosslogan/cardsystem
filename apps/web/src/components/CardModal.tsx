@@ -189,6 +189,7 @@ export default function CardModal({
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
+        data-testid="card-modal"
         aria-labelledby="card-modal-title"
         onClick={(event) => event.stopPropagation()}
         onKeyDown={onDialogKeyDown}
@@ -218,6 +219,7 @@ export default function CardModal({
             <button
               type="button"
               onClick={onClose}
+              data-testid="card-close"
               className="rounded px-2 py-1 text-xs text-slate-500 transition hover:text-slate-900"
               aria-label="Close card details"
             >
@@ -244,6 +246,7 @@ export default function CardModal({
             <input
               id="card-title"
               ref={titleRef}
+              data-testid="card-title-input"
               className={inputClass}
               value={title}
               disabled={!canEdit || busy}
@@ -255,6 +258,7 @@ export default function CardModal({
             <span className="font-medium text-slate-600">Description</span>
             <textarea
               id="card-description"
+              data-testid="card-description-input"
               className={`${inputClass} min-h-28`}
               value={description}
               disabled={!canEdit || busy}
@@ -310,7 +314,7 @@ export default function CardModal({
 
           {canEdit ? (
             <div className="flex gap-2">
-              <button type="submit" className={buttonClass} disabled={busy}>
+              <button type="submit" data-testid="card-save" className={buttonClass} disabled={busy}>
                 {busy ? "Saving…" : "Save changes"}
               </button>
               <button

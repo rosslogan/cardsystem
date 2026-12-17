@@ -5,6 +5,10 @@ import react from "@vitejs/plugin-react";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
+/** Dev/e2e proxy target; overridable so tests can use an ephemeral API port. */
+const apiTarget = process.env.API_PROXY_TARGET ?? "http://127.0.0.1:3001";
+const webPort = Number(process.env.WEB_PORT ?? "5173");
+
 /**
  * Web build config.
  *
@@ -23,15 +27,15 @@ export default defineConfig({
     },
   },
   server: {
-    port: 5173,
+    port: webPort,
     host: "127.0.0.1",
     proxy: {
       "/api": {
-        target: "http://127.0.0.1:3001",
+        target: apiTarget,
         changeOrigin: true,
       },
       "/socket.io": {
-        target: "http://127.0.0.1:3001",
+        target: apiTarget,
         ws: true,
       },
     },

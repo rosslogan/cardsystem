@@ -3,6 +3,8 @@ import {
   BOARD_BROADCAST_EVENTS,
   SOCKET_EVENTS,
   type BoardJoinAck,
+  type BoardPresencePayload,
+  type PresenceViewer,
   type SocketErrorPayload,
 } from "@cardsystem/shared";
 import {
@@ -81,6 +83,7 @@ export default function BoardView({
   const [activeDrag, setActiveDrag] = useState<ActiveDrag | null>(null);
   const [mutating, setMutating] = useState(false);
   const [live, setLive] = useState(false);
+  const [viewers, setViewers] = useState<PresenceViewer[]>([]);
 
   // Filter state is debounced so typing in the search box does not fire a
   // request per keystroke, while select/chip changes settle almost instantly.
@@ -119,16 +122,21 @@ export default function BoardView({
   // Live board updates: join the board room, reconcile on broadcasts.
   const mutatingRef = useRef(false);
   const reloadRef = useRef(reload);
+  const onBackRef = useRef(onBack);
   useEffect(() => {
     reloadRef.current = reload;
   }, [reload]);
   useEffect(() => {
     mutatingRef.current = mutating;
   }, [mutating]);
+  useEffect(() => {
+    onBackRef.current = onBack;
+  }, [onBack]);
 
   useEffect(() => {
     const socket = createBoardSocket();
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let connectedBefore = false;
 
     // Coalesce bursts and never clobber an in-flight local optimistic update.
     const scheduleReload = (): void => {
@@ -141,18 +149,36 @@ export default function BoardView({
 
     socket.on("connect", () => {
       setLive(true);
+      // On a reconnect, re-join and pull a fresh snapshot so events missed
+      // while disconnected are reconciled (no manual page reload needed).
+      if (connectedBefore) void reloadRef.current();
+      connectedBefore = true;
       socket.emit(SOCKET_EVENTS.boardJoin, { boardId }, (ack: BoardJoinAck) => {
-        if (!ack?.ok) setError("Live updates are unavailable for this board.");
+        if (ack?.ok) setViewers(ack.presence ?? []);
+        else setError("Live updates are unavailable for this board.");
       });
     });
-    socket.on("disconnect", () => setLive(false));
+    socket.on("disconnect", () => {
+      setLive(false);
+      setViewers([]);
+    });
     socket.on(SOCKET_EVENTS.boardError, (payload: SocketErrorPayload) => {
       if (payload.code === "forbidden" || payload.code === "board_not_found") {
         setError(payload.message);
       }
       if (payload.code === "session_expired" || payload.code === "unauthenticated") {
         setLive(false);
+        setViewers([]);
       }
+    });
+    socket.on(SOCKET_EVENTS.boardPresenceUpdated, (payload: BoardPresencePayload) => {
+      setViewers(payload.viewers);
+    });
+    socket.on(SOCKET_EVENTS.boardRemoved, () => {
+      setError("Your access to this board was removed.");
+      setLive(false);
+      setViewers([]);
+      onBackRef.current();
     });
 
     for (const event of BOARD_BROADCAST_EVENTS) socket.on(event, scheduleReload);
@@ -290,19 +316,40 @@ export default function BoardView({
           <button
             type="button"
             onClick={onBack}
+            data-testid="back-to-dashboard"
             className="text-sm font-medium text-slate-500 transition hover:text-slate-900"
           >
             ← Back to dashboard
           </button>
-          <h2 className="mt-1 text-xl font-semibold">{data ? data.board.name : "Loading board…"}</h2>
+          <h2 className="mt-1 text-xl font-semibold" data-testid="board-name">
+            {data ? data.board.name : "Loading board…"}
+          </h2>
           {data ? (
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-slate-400" data-testid="board-connection">
               Role: {data.board.role ?? "workspace member"}
               {!canEdit ? " · read-only (drag-and-drop disabled)" : ""}
               {live ? " · live" : " · offline"}
             </p>
           ) : null}
         </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2" data-testid="board-presence">
+        <span className="text-xs font-medium text-slate-400">
+          {viewers.length === 1 ? "1 viewer" : `${viewers.length} viewers`}
+        </span>
+        {viewers.map((viewer) => (
+          <span
+            key={viewer.userId}
+            data-testid="presence-pill"
+            className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600 ring-1 ring-slate-200"
+            title={viewer.role ?? undefined}
+          >
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+            {viewer.name ?? "Someone"}
+            {viewer.role ? <span className="text-slate-400">· {viewer.role}</span> : null}
+          </span>
+        ))}
       </div>
 
       {error ? (
@@ -439,6 +486,8 @@ function SortableListColumn(props: {
     <section
       ref={setNodeRef}
       style={style}
+      data-testid="list-column"
+      data-list-name={list.name}
       className="flex w-72 shrink-0 flex-col gap-2 rounded-xl bg-slate-100 p-3 ring-1 ring-slate-200"
     >
       <ListHeader
@@ -598,6 +647,8 @@ function SortableCardItem({
       <button
         type="button"
         onClick={() => onOpen(card.id)}
+        data-testid="card"
+        data-card-title={card.title}
         {...listeners}
         className="w-full cursor-grab rounded-lg bg-white px-3 py-2 text-left text-sm shadow-sm ring-1 ring-slate-200 transition hover:ring-slate-400 active:cursor-grabbing"
       >
@@ -662,13 +713,14 @@ function AddCardForm({
   return (
     <form onSubmit={submit} className="flex flex-col gap-2">
       <input
+        data-testid={`add-card-input-${listName}`}
         className={inputClass}
         placeholder="Add a card"
         value={title}
         onChange={(e) => setTitle(e.target.value)}
         aria-label={`Add card to ${listName}`}
       />
-      <button type="submit" className={buttonClass} disabled={disabled}>
+      <button type="submit" data-testid="add-card-submit" className={buttonClass} disabled={disabled}>
         Add card
       </button>
     </form>
@@ -692,13 +744,14 @@ function AddListForm({ onCreate }: { onCreate: (name: string) => void }): JSX.El
       className="flex w-72 shrink-0 flex-col gap-2 rounded-xl bg-white p-3 ring-1 ring-dashed ring-slate-300"
     >
       <input
+        data-testid="add-list-input"
         className={inputClass}
         placeholder="New list name"
         value={name}
         onChange={(e) => setName(e.target.value)}
         aria-label="New list name"
       />
-      <button type="submit" className={buttonClass}>
+      <button type="submit" data-testid="add-list-submit" className={buttonClass}>
         Add list
       </button>
     </form>

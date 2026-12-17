@@ -9,6 +9,7 @@ import {
   type BoardMemberResponse,
   type BoardResponse,
   type ListResponse,
+  type OkResponse,
 } from "@cardsystem/shared";
 import { Router, type Request, type Response } from "express";
 import type { AppConfig } from "../config";
@@ -20,7 +21,7 @@ import { sendError, sendValidationError } from "../http";
 import { rankBetween, resolveInsertNeighbours, sortByRank } from "../rank";
 import { matchesFilter, resolveFilter, scopeOnlyFilter } from "../filter";
 import { createBoardLabelsRouter } from "./labels";
-import { emitToBoard } from "../realtime";
+import { emitToBoard, kickUserFromBoard } from "../realtime";
 import { requireAuth } from "../auth/middleware";
 
 export function createBoardsRouter(config: AppConfig): Router {
@@ -319,6 +320,55 @@ export function createBoardsRouter(config: AppConfig): Router {
       created: !existing,
     };
     res.status(existing ? 200 : 201).json(body);
+  });
+
+  // Remove a board member (board ADMIN, or workspace OWNER/ADMIN).
+  router.delete("/:boardId/members/:userId", async (req: Request, res: Response) => {
+    const userId = req.user!.id;
+    const boardId = req.params.boardId;
+    const targetUserId = req.params.userId;
+    const access = await getBoardAccess(userId, boardId);
+
+    if (access.status === "not_found") {
+      sendError(res, 404, "board_not_found");
+      return;
+    }
+    if (
+      access.status === "forbidden" ||
+      !canManageBoard(access.effectiveBoardRole, access.workspaceMembership?.role)
+    ) {
+      await auditAuthzDenied(req, "board.member.remove", "Board", boardId);
+      sendError(res, 403, "forbidden");
+      return;
+    }
+
+    const existing = await prisma.boardMember.findUnique({
+      where: { boardId_userId: { boardId, userId: targetUserId } },
+    });
+    if (!existing) {
+      sendError(res, 404, "member_not_found");
+      return;
+    }
+
+    await prisma.boardMember.delete({ where: { id: existing.id } });
+    await writeAudit({
+      actorId: userId,
+      action: AUDIT_ACTIONS.BOARD_MEMBER_REMOVE,
+      entityType: "BoardMember",
+      entityId: existing.id,
+      ipAddress: req.ip ?? null,
+      metadataJson: { boardId, removedUserId: targetUserId },
+    });
+
+    // Only force the client out of the board view when access is truly gone:
+    // a workspace member keeps read access through the workspace.
+    const stillHasAccess = await prisma.workspaceMember.findUnique({
+      where: { workspaceId_userId: { workspaceId: access.board.workspaceId, userId: targetUserId } },
+    });
+    if (!stillHasAccess) kickUserFromBoard(boardId, targetUserId, "member_removed");
+
+    const body: OkResponse = { ok: true };
+    res.status(200).json(body);
   });
 
   return router;

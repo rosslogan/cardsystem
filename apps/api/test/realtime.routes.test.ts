@@ -156,7 +156,10 @@ describe("board room join RBAC", () => {
     const fx = await boardFixture("join-member@example.test");
     const socket = await connect(fx.cookie);
     const ack = await join(socket, fx.boardId);
-    expect(ack).toEqual({ ok: true, boardId: fx.boardId });
+    // The ack also carries the current presence list (M3.1).
+    expect(ack.ok).toBe(true);
+    expect(ack.boardId).toBe(fx.boardId);
+    expect(ack.presence).toHaveLength(1);
     socket.disconnect();
   });
 

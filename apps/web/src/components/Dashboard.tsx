@@ -100,6 +100,8 @@ export default function Dashboard({ auth }: { auth: UseAuthResult }): JSX.Elemen
                   type="button"
                   onClick={() => setSelectedId(workspace.id)}
                   aria-pressed={workspace.id === selectedId}
+                  data-testid="workspace-item"
+                  data-workspace-name={workspace.name}
                   className={`w-full rounded-lg px-3 py-3 text-left text-sm ring-1 transition ${
                     workspace.id === selectedId
                       ? "bg-slate-900 text-white ring-slate-900"
@@ -182,6 +184,7 @@ function SessionHeader({ auth }: { auth: UseAuthResult }): JSX.Element {
           type="button"
           onClick={() => void auth.logout()}
           disabled={auth.busy}
+          data-testid="sign-out"
           className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-60"
         >
           {auth.busy ? "Signing out…" : "Sign out"}
@@ -274,6 +277,8 @@ function WorkspacePanel({
                   <button
                     type="button"
                     onClick={() => onOpenBoard(board.id)}
+                    data-testid="board-item"
+                    data-board-name={board.name}
                     className="flex w-full items-center justify-between rounded-lg bg-slate-50 px-3 py-2 text-left text-sm ring-1 ring-slate-200 transition hover:ring-slate-400"
                   >
                     <span className="truncate">{board.name}</span>
@@ -311,13 +316,14 @@ function CreateWorkspaceForm({ onCreate }: { onCreate: (name: string) => Promise
   return (
     <form className="flex items-center gap-2" onSubmit={submit}>
       <input
+        data-testid="workspace-create-input"
         className={`${inputClass} w-48`}
         placeholder="New workspace name"
         value={name}
         onChange={(e) => setName(e.target.value)}
         aria-label="New workspace name"
       />
-      <button type="submit" className={buttonClass} disabled={busy}>
+      <button type="submit" data-testid="workspace-create-submit" className={buttonClass} disabled={busy}>
         Create
       </button>
     </form>
@@ -344,13 +350,14 @@ function CreateBoardForm({ onCreate }: { onCreate: (name: string) => Promise<voi
   return (
     <form className="flex items-center gap-2" onSubmit={submit}>
       <input
+        data-testid="board-create-input"
         className={`${inputClass} w-40`}
         placeholder="New board"
         value={name}
         onChange={(e) => setName(e.target.value)}
         aria-label="New board name"
       />
-      <button type="submit" className={buttonClass} disabled={busy}>
+      <button type="submit" data-testid="board-create-submit" className={buttonClass} disabled={busy}>
         Add board
       </button>
     </form>
@@ -383,6 +390,7 @@ function AddMemberForm({
     <form className="flex flex-wrap items-center gap-2" onSubmit={submit}>
       <input
         type="email"
+        data-testid="member-email-input"
         className={`${inputClass} flex-1`}
         placeholder="member@example.com"
         value={email}
@@ -399,7 +407,7 @@ function AddMemberForm({
         <option value="MEMBER">MEMBER</option>
         <option value="ADMIN">ADMIN</option>
       </select>
-      <button type="submit" className={buttonClass} disabled={busy}>
+      <button type="submit" data-testid="member-add-submit" className={buttonClass} disabled={busy}>
         Add
       </button>
     </form>

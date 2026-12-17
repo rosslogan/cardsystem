@@ -22,6 +22,8 @@ export const SOCKET_EVENTS = {
   /** server -> client */
   boardError: "board:error",
   boardUpdated: "board.updated",
+  boardPresenceUpdated: "board.presence.updated",
+  boardRemoved: "board.removed",
   listCreated: "list.created",
   listUpdated: "list.updated",
   listArchived: "list.archived",
@@ -71,10 +73,20 @@ export type BoardJoinInput = z.infer<typeof BoardJoinSchema>;
 export const BoardLeaveSchema = z.object({ boardId: IdSchema });
 export type BoardLeaveInput = z.infer<typeof BoardLeaveSchema>;
 
+/** A user currently viewing a board. Display name + role only (no email). */
+export const PresenceViewerSchema = z.object({
+  userId: IdSchema,
+  name: z.string().nullable(),
+  role: z.enum(["OWNER", "ADMIN", "MEMBER", "VIEWER"]).nullable(),
+});
+export type PresenceViewer = z.infer<typeof PresenceViewerSchema>;
+
 export const BoardJoinAckSchema = z.object({
   ok: z.boolean(),
   boardId: IdSchema.optional(),
   error: z.string().optional(),
+  /** Current viewers of the board, returned on a successful join. */
+  presence: z.array(PresenceViewerSchema).optional(),
 });
 export type BoardJoinAck = z.infer<typeof BoardJoinAckSchema>;
 
@@ -94,6 +106,19 @@ export type SocketErrorPayload = z.infer<typeof SocketErrorPayloadSchema>;
 export const BoardUpdatedPayloadSchema = z.object({ board: BoardSchema });
 export type BoardUpdatedPayload = z.infer<typeof BoardUpdatedPayloadSchema>;
 
+export const BoardPresencePayloadSchema = z.object({
+  boardId: IdSchema,
+  viewers: z.array(PresenceViewerSchema),
+});
+export type BoardPresencePayload = z.infer<typeof BoardPresencePayloadSchema>;
+
+/** Sent to a user whose access to a board was revoked. */
+export const BoardRemovedPayloadSchema = z.object({
+  boardId: IdSchema,
+  reason: z.enum(["member_removed", "access_revoked"]),
+});
+export type BoardRemovedPayload = z.infer<typeof BoardRemovedPayloadSchema>;
+
 export const ListEventPayloadSchema = z.object({ boardId: IdSchema, list: ListDtoSchema });
 export type ListEventPayload = z.infer<typeof ListEventPayloadSchema>;
 
@@ -110,6 +135,8 @@ export type LabelEventPayload = z.infer<typeof LabelEventPayloadSchema>;
 /** Payload type for each broadcast event name. */
 export interface SocketEventPayloadMap {
   [SOCKET_EVENTS.boardUpdated]: BoardUpdatedPayload;
+  [SOCKET_EVENTS.boardPresenceUpdated]: BoardPresencePayload;
+  [SOCKET_EVENTS.boardRemoved]: BoardRemovedPayload;
   [SOCKET_EVENTS.listCreated]: ListEventPayload;
   [SOCKET_EVENTS.listUpdated]: ListEventPayload;
   [SOCKET_EVENTS.listArchived]: ListEventPayload;
@@ -132,6 +159,8 @@ export const SOCKET_EVENT_PAYLOAD_SCHEMAS: Record<SocketEventName, z.ZodTypeAny>
   [SOCKET_EVENTS.boardLeave]: BoardLeaveSchema,
   [SOCKET_EVENTS.boardError]: SocketErrorPayloadSchema,
   [SOCKET_EVENTS.boardUpdated]: BoardUpdatedPayloadSchema,
+  [SOCKET_EVENTS.boardPresenceUpdated]: BoardPresencePayloadSchema,
+  [SOCKET_EVENTS.boardRemoved]: BoardRemovedPayloadSchema,
   [SOCKET_EVENTS.listCreated]: ListEventPayloadSchema,
   [SOCKET_EVENTS.listUpdated]: ListEventPayloadSchema,
   [SOCKET_EVENTS.listArchived]: ListEventPayloadSchema,

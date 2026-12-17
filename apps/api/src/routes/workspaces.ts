@@ -3,6 +3,7 @@ import {
   CreateWorkspaceSchema,
   UpdateWorkspaceSchema,
   type BoardListResponse,
+  type OkResponse,
   type WorkspaceDetailResponse,
   type WorkspaceListResponse,
   type WorkspaceMemberResponse,
@@ -16,6 +17,7 @@ import { prisma } from "../db";
 import { toBoardDto, toWorkspaceDto, toWorkspaceMemberDto } from "../dto";
 import { sendError, sendValidationError } from "../http";
 import { requireAuth } from "../auth/middleware";
+import { kickUserFromBoard } from "../realtime";
 
 /** Resolve an existing user by id or email for membership operations. */
 async function resolveTargetUser(input: { userId?: string; email?: string }) {
@@ -198,6 +200,64 @@ export function createWorkspacesRouter(config: AppConfig): Router {
       created: !existing,
     };
     res.status(existing ? 200 : 201).json(body);
+  });
+
+  // Remove a workspace member (OWNER/ADMIN only). Revokes board access.
+  router.delete("/:workspaceId/members/:userId", async (req: Request, res: Response) => {
+    const userId = req.user!.id;
+    const workspaceId = req.params.workspaceId;
+    const targetUserId = req.params.userId;
+    const access = await getWorkspaceAccess(userId, workspaceId);
+
+    if (access.status === "not_found") {
+      sendError(res, 404, "workspace_not_found");
+      return;
+    }
+    if (access.status === "forbidden" || !canManageWorkspace(access.membership.role)) {
+      await auditAuthzDenied(req, "workspace.member.remove", "Workspace", workspaceId);
+      sendError(res, 403, "forbidden");
+      return;
+    }
+    if (targetUserId === userId) {
+      sendError(res, 400, "cannot_remove_self");
+      return;
+    }
+
+    const existing = await prisma.workspaceMember.findUnique({
+      where: { workspaceId_userId: { workspaceId, userId: targetUserId } },
+    });
+    if (!existing) {
+      sendError(res, 404, "member_not_found");
+      return;
+    }
+
+    if (existing.role === "OWNER") {
+      const owners = await prisma.workspaceMember.count({
+        where: { workspaceId, role: "OWNER" },
+      });
+      if (owners <= 1) {
+        sendError(res, 400, "last_owner");
+        return;
+      }
+    }
+
+    await prisma.workspaceMember.delete({ where: { id: existing.id } });
+    await writeAudit({
+      actorId: userId,
+      action: AUDIT_ACTIONS.WORKSPACE_MEMBER_REMOVE,
+      entityType: "WorkspaceMember",
+      entityId: existing.id,
+      ipAddress: req.ip ?? null,
+      metadataJson: { workspaceId, removedUserId: targetUserId },
+    });
+
+    // Workspace membership is what grants board access, so force the user out
+    // of every board room in this workspace.
+    const boards = await prisma.board.findMany({ where: { workspaceId }, select: { id: true } });
+    for (const board of boards) kickUserFromBoard(board.id, targetUserId, "access_revoked");
+
+    const body: OkResponse = { ok: true };
+    res.status(200).json(body);
   });
 
   // Boards visible within a workspace (any member may list).

@@ -7,11 +7,14 @@ import {
   boardRoomId,
   type BoardBroadcastEventName,
   type BoardJoinAck,
+  type BoardRemovedPayload,
+  type PresenceViewer,
   type SocketErrorPayload,
   type SocketEventPayloadMap,
 } from "@cardsystem/shared";
 import type { AppConfig } from "./config";
 import { getBoardAccess } from "./access";
+import { prisma } from "./db";
 import { logger, describeError } from "./logger";
 import { SESSION_COOKIE_NAME, parseCookieHeader } from "./auth/cookies";
 import { resolveSession, touchSession } from "./auth/sessions";
@@ -24,6 +27,8 @@ import { resolveSession, touchSession } from "./auth/sessions";
  *   never logged; nothing PHI-bearing is logged either.
  * - A socket may join `board:<boardId>` only after board read access is
  *   verified (direct board membership or parent workspace membership).
+ * - Board presence is tracked per user (deduplicated across tabs) with a
+ *   display name and role only - never an email address.
  * - Mutating routes call `emitToBoard(...)` *after* the database write has
  *   committed, so clients never observe rolled-back state.
  */
@@ -34,10 +39,20 @@ interface SocketAuthData {
   sessionToken?: string;
 }
 
+interface BoardViewer {
+  userId: string;
+  name: string | null;
+  role: PresenceViewer["role"];
+  sockets: Set<string>;
+}
+
 let io: SocketIOServer | null = null;
 
-/** Active sockets per user, so later milestones can kick a user cleanly. */
+/** Active sockets per user, so membership changes can kick cleanly. */
 const socketsByUser = new Map<string, Set<string>>();
+
+/** board:<boardId> -> userId -> viewer (with the sockets backing that viewer). */
+const boardPresence = new Map<string, Map<string, BoardViewer>>();
 
 export const boardRoom = boardRoomId;
 
@@ -56,6 +71,55 @@ function unregister(userId: string, socketId: string): void {
 
 function authData(socket: Socket): SocketAuthData {
   return socket.data as SocketAuthData;
+}
+
+/** Current viewers of a board (deduplicated by user, sorted for stability). */
+export function boardPresenceViewers(boardId: string): PresenceViewer[] {
+  const viewers = boardPresence.get(boardId);
+  if (!viewers) return [];
+  return [...viewers.values()]
+    .map((viewer) => ({ userId: viewer.userId, name: viewer.name, role: viewer.role }))
+    .sort((a, b) => (a.userId < b.userId ? -1 : a.userId > b.userId ? 1 : 0));
+}
+
+function broadcastPresence(boardId: string): void {
+  emitToBoard(boardId, SOCKET_EVENTS.boardPresenceUpdated, {
+    boardId,
+    viewers: boardPresenceViewers(boardId),
+  });
+}
+
+function addViewer(
+  boardId: string,
+  viewer: Omit<BoardViewer, "sockets">,
+  socketId: string,
+): void {
+  const viewers = boardPresence.get(boardId) ?? new Map<string, BoardViewer>();
+  const existing = viewers.get(viewer.userId);
+  if (existing) {
+    existing.sockets.add(socketId);
+    existing.name = viewer.name;
+    existing.role = viewer.role;
+  } else {
+    viewers.set(viewer.userId, { ...viewer, sockets: new Set([socketId]) });
+  }
+  boardPresence.set(boardId, viewers);
+}
+
+/** Drop a socket from a board's presence. Returns true when anything changed. */
+function removeViewerSocket(boardId: string, socketId: string): boolean {
+  const viewers = boardPresence.get(boardId);
+  if (!viewers) return false;
+
+  let changed = false;
+  for (const [userId, viewer] of viewers) {
+    if (viewer.sockets.delete(socketId)) {
+      changed = true;
+      if (viewer.sockets.size === 0) viewers.delete(userId);
+    }
+  }
+  if (viewers.size === 0) boardPresence.delete(boardId);
+  return changed;
 }
 
 async function validateSession(
@@ -146,21 +210,42 @@ export function initRealtime(server: HttpServer, config: AppConfig): SocketIOSer
           return;
         }
 
-        const access = await getBoardAccess(session.userId, parsed.data.boardId);
+        const boardId = parsed.data.boardId;
+        const access = await getBoardAccess(session.userId, boardId);
         if (access.status === "not_found") {
           sendError(socket, { code: "board_not_found", message: "Board not found." }, ack);
           return;
         }
         if (access.status === "forbidden") {
-          logger.debug("socket_join_denied", { socketId: socket.id, boardId: parsed.data.boardId });
+          logger.debug("socket_join_denied", { socketId: socket.id, boardId });
           sendError(socket, { code: "forbidden", message: "No access to this board." }, ack);
           return;
         }
 
-        await socket.join(boardRoom(parsed.data.boardId));
-        logger.debug("socket_joined_board", { socketId: socket.id, boardId: parsed.data.boardId });
+        const user = await prisma.user.findUnique({
+          where: { id: session.userId },
+          select: { name: true },
+        });
+
+        await socket.join(boardRoom(boardId));
+        addViewer(
+          boardId,
+          {
+            userId: session.userId,
+            name: user?.name ?? null,
+            role: access.boardMembership?.role ?? access.workspaceMembership?.role ?? null,
+          },
+          socket.id,
+        );
+        logger.debug("socket_joined_board", { socketId: socket.id, boardId, userId: session.userId });
+
+        broadcastPresence(boardId);
         if (typeof ack === "function") {
-          (ack as (response: BoardJoinAck) => void)({ ok: true, boardId: parsed.data.boardId });
+          (ack as (response: BoardJoinAck) => void)({
+            ok: true,
+            boardId,
+            presence: boardPresenceViewers(boardId),
+          });
         }
       } catch (err) {
         logger.warn("socket_join_error", describeError(err));
@@ -171,7 +256,19 @@ export function initRealtime(server: HttpServer, config: AppConfig): SocketIOSer
     socket.on(SOCKET_EVENTS.boardLeave, (payload: unknown) => {
       const parsed = BoardLeaveSchema.safeParse(payload);
       if (!parsed.success) return;
-      void socket.leave(boardRoom(parsed.data.boardId));
+      const boardId = parsed.data.boardId;
+      void socket.leave(boardRoom(boardId));
+      if (removeViewerSocket(boardId, socket.id)) broadcastPresence(boardId);
+    });
+
+    // NOTE: `socket.rooms` is already cleared by the time "disconnect" fires,
+    // so board rooms must be read while the socket is still "disconnecting".
+    socket.on("disconnecting", () => {
+      for (const room of [...socket.rooms]) {
+        if (typeof room !== "string" || !room.startsWith("board:")) continue;
+        const boardId = room.slice("board:".length);
+        if (removeViewerSocket(boardId, socket.id)) broadcastPresence(boardId);
+      }
     });
 
     socket.on("disconnect", (reason) => {
@@ -195,13 +292,49 @@ export function emitToBoard<E extends BoardBroadcastEventName>(
   io.to(boardRoom(boardId)).emit(event, payload);
 }
 
-/** Disconnect every socket in a board room (e.g. access revoked). */
+/**
+ * Remove a user from a board room (their sockets stay connected so they can
+ * keep using other boards). Used when board access is revoked.
+ */
+export function kickUserFromBoard(
+  boardId: string,
+  userId: string,
+  reason: BoardRemovedPayload["reason"] = "member_removed",
+): void {
+  const viewers = boardPresence.get(boardId);
+  const viewer = viewers?.get(userId);
+  const socketIds = viewer ? [...viewer.sockets] : [];
+
+  for (const socketId of socketIds) {
+    const socket = io?.sockets.sockets.get(socketId);
+    if (!socket) continue;
+    socket.emit(SOCKET_EVENTS.boardRemoved, { boardId, reason });
+    void socket.leave(boardRoom(boardId));
+    viewer?.sockets.delete(socketId);
+  }
+
+  if (viewers) {
+    viewers.delete(userId);
+    if (viewers.size === 0) boardPresence.delete(boardId);
+  }
+  broadcastPresence(boardId);
+}
+
+/** Disconnect every socket in a board room (e.g. the board was deleted). */
 export function kickBoardRoom(boardId: string): void {
   io?.in(boardRoom(boardId)).disconnectSockets(true);
+  boardPresence.delete(boardId);
 }
 
 /** Disconnect every socket belonging to a user (e.g. session revoked). */
 export function kickUser(userId: string): void {
+  for (const [boardId, viewers] of [...boardPresence]) {
+    if (viewers.delete(userId)) {
+      if (viewers.size === 0) boardPresence.delete(boardId);
+      broadcastPresence(boardId);
+    }
+  }
+
   const socketIds = socketsByUser.get(userId);
   if (!io || !socketIds) return;
   for (const socketId of socketIds) {

@@ -18,6 +18,12 @@ apps/api/prisma/migrations/dev.db*
 # Local tooling downloaded for verification only
 .tools/
 
+# Playwright browsers (downloaded inside the repo, never committed)
+.playwright-browsers/
+
+# Ephemeral e2e runtime state
+.e2e/
+
 # Logs (must remain PHI-free; keep them out of git regardless)
 *.log
 logs/

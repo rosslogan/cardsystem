@@ -11,11 +11,16 @@
   "engines": {
     "node": ">=20.0.0"
   },
+  "devDependencies": {
+    "@playwright/test": "^1.49.0"
+  },
   "scripts": {
     "build": "npm run build -w @cardsystem/shared && npm run build -w @cardsystem/api && npm run build -w @cardsystem/web",
     "typecheck": "npm run build -w @cardsystem/shared && npm run typecheck --workspaces --if-present",
     "dev:api": "npm run dev -w @cardsystem/api",
     "dev:web": "npm run dev -w @cardsystem/web",
+    "e2e:install": "PLAYWRIGHT_BROWSERS_PATH=./.playwright-browsers playwright install chromium",
+    "e2e": "PLAYWRIGHT_BROWSERS_PATH=./.playwright-browsers playwright test",
     "prisma:generate": "npm run prisma:generate -w @cardsystem/api",
     "prisma:migrate": "npm run prisma:migrate -w @cardsystem/api"
   }
