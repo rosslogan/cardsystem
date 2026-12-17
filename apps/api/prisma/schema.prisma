@@ -251,12 +251,13 @@ model CardAssignee {
 // ---------------------------------------------------------------------------
 
 model Comment {
-  id        String   @id @default(cuid())
+  id        String    @id @default(cuid())
   cardId    String
   authorId  String
   body      String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  editedAt  DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
 
   card   Card @relation(fields: [cardId], references: [id], onDelete: Cascade)
   author User @relation(fields: [authorId], references: [id], onDelete: Cascade)
@@ -267,6 +268,7 @@ model Comment {
 model ActivityLog {
   id          String   @id @default(cuid())
   boardId     String
+  cardId      String?
   actorId     String?
   verb        String
   payloadJson Json?
@@ -276,6 +278,7 @@ model ActivityLog {
   actor User? @relation("ActivityActor", fields: [actorId], references: [id], onDelete: SetNull)
 
   @@index([boardId, createdAt])
+  @@index([cardId, createdAt])
 }
 
 model Attachment {

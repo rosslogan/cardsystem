@@ -2,6 +2,8 @@ import { z } from "zod";
 import {
   BoardSchema,
   CardDtoSchema,
+  CommentDtoSchema,
+  ActivityItemDtoSchema,
   IdSchema,
   LabelDtoSchema,
   ListDtoSchema,
@@ -35,6 +37,10 @@ export const SOCKET_EVENTS = {
   cardAssigneeUpdated: "card.assignee.updated",
   cardLabelUpdated: "card.label.updated",
   checklistUpdated: "checklist.updated",
+  commentCreated: "comment.created",
+  commentUpdated: "comment.updated",
+  commentDeleted: "comment.deleted",
+  activityCreated: "activity.created",
   labelCreated: "label.created",
   labelUpdated: "label.updated",
   labelDeleted: "label.deleted",
@@ -59,6 +65,18 @@ export const BOARD_BROADCAST_EVENTS = [
   SOCKET_EVENTS.labelCreated,
   SOCKET_EVENTS.labelUpdated,
   SOCKET_EVENTS.labelDeleted,
+] as const;
+
+/**
+ * Events that change a card's detail payload (comments/activity) without
+ * changing the board snapshot. Clients bump a refresh tick on these instead of
+ * refetching the whole board.
+ */
+export const CARD_DETAIL_EVENTS = [
+  SOCKET_EVENTS.commentCreated,
+  SOCKET_EVENTS.commentUpdated,
+  SOCKET_EVENTS.commentDeleted,
+  SOCKET_EVENTS.activityCreated,
 ] as const;
 
 export const boardRoomId = (boardId: string): string => `board:${boardId}`;
@@ -132,6 +150,21 @@ export const LabelEventPayloadSchema = z.object({
 });
 export type LabelEventPayload = z.infer<typeof LabelEventPayloadSchema>;
 
+/** Comment created/updated/deleted (null comment for a delete). */
+export const CommentEventPayloadSchema = z.object({
+  boardId: IdSchema,
+  cardId: IdSchema,
+  commentId: IdSchema,
+  comment: CommentDtoSchema.nullable(),
+});
+export type CommentEventPayload = z.infer<typeof CommentEventPayloadSchema>;
+
+export const ActivityEventPayloadSchema = z.object({
+  boardId: IdSchema,
+  activity: ActivityItemDtoSchema,
+});
+export type ActivityEventPayload = z.infer<typeof ActivityEventPayloadSchema>;
+
 /** Payload type for each broadcast event name. */
 export interface SocketEventPayloadMap {
   [SOCKET_EVENTS.boardUpdated]: BoardUpdatedPayload;
@@ -148,6 +181,10 @@ export interface SocketEventPayloadMap {
   [SOCKET_EVENTS.cardAssigneeUpdated]: CardEventPayload;
   [SOCKET_EVENTS.cardLabelUpdated]: CardEventPayload;
   [SOCKET_EVENTS.checklistUpdated]: CardEventPayload;
+  [SOCKET_EVENTS.commentCreated]: CommentEventPayload;
+  [SOCKET_EVENTS.commentUpdated]: CommentEventPayload;
+  [SOCKET_EVENTS.commentDeleted]: CommentEventPayload;
+  [SOCKET_EVENTS.activityCreated]: ActivityEventPayload;
   [SOCKET_EVENTS.labelCreated]: LabelEventPayload;
   [SOCKET_EVENTS.labelUpdated]: LabelEventPayload;
   [SOCKET_EVENTS.labelDeleted]: LabelEventPayload;
@@ -172,6 +209,10 @@ export const SOCKET_EVENT_PAYLOAD_SCHEMAS: Record<SocketEventName, z.ZodTypeAny>
   [SOCKET_EVENTS.cardAssigneeUpdated]: CardEventPayloadSchema,
   [SOCKET_EVENTS.cardLabelUpdated]: CardEventPayloadSchema,
   [SOCKET_EVENTS.checklistUpdated]: CardEventPayloadSchema,
+  [SOCKET_EVENTS.commentCreated]: CommentEventPayloadSchema,
+  [SOCKET_EVENTS.commentUpdated]: CommentEventPayloadSchema,
+  [SOCKET_EVENTS.commentDeleted]: CommentEventPayloadSchema,
+  [SOCKET_EVENTS.activityCreated]: ActivityEventPayloadSchema,
   [SOCKET_EVENTS.labelCreated]: LabelEventPayloadSchema,
   [SOCKET_EVENTS.labelUpdated]: LabelEventPayloadSchema,
   [SOCKET_EVENTS.labelDeleted]: LabelEventPayloadSchema,

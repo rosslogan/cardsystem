@@ -17,14 +17,19 @@ import { emitToBoard } from "../realtime";
 import { requireAuth } from "../auth/middleware";
 import { createCardChecklistsRouter } from "./checklists";
 import { createCardLabelsRouter } from "./labels";
+import { createCardCommentsRouter } from "./comments";
+import { createCardActivityRouter } from "./activity";
+import { recordActivity } from "../activity";
 
 export function createCardsRouter(config: AppConfig): Router {
   const router = Router();
   router.use(requireAuth(config));
 
-  // Card sub-resources (labels, checklists).
+  // Card sub-resources (labels, checklists, comments, activity).
   router.use("/:cardId/labels", createCardLabelsRouter(config));
   router.use("/:cardId/checklists", createCardChecklistsRouter(config));
+  router.use("/:cardId/comments", createCardCommentsRouter(config));
+  router.use("/:cardId/activity", createCardActivityRouter(config));
 
   // Card detail, including current assignees. Archived cards remain readable so
   // they can be inspected and restored.
@@ -130,6 +135,26 @@ export function createCardsRouter(config: AppConfig): Router {
       { boardId: access.board.id, card: toCardDto(updated) },
     );
 
+    const verb =
+      !wasArchived && nowArchived
+        ? "card.archived"
+        : wasArchived && !nowArchived
+          ? "card.restored"
+          : "card.updated";
+    const activity = await recordActivity({
+      boardId: access.board.id,
+      cardId,
+      actorId: userId,
+      verb,
+      payload: { listId: access.list.id, archived: nowArchived },
+    });
+    if (activity) {
+      emitToBoard(access.board.id, SOCKET_EVENTS.activityCreated, {
+        boardId: access.board.id,
+        activity,
+      });
+    }
+
     const body: CardResponse = { card: toCardDto(updated) };
     res.status(200).json(body);
   });
@@ -207,6 +232,20 @@ export function createCardsRouter(config: AppConfig): Router {
       boardId: access.board.id,
       card: toCardDto(updated),
     });
+
+    const moveActivity = await recordActivity({
+      boardId: access.board.id,
+      cardId,
+      actorId: userId,
+      verb: "card.moved",
+      payload: { fromListId: access.card.listId, toListId: targetListId },
+    });
+    if (moveActivity) {
+      emitToBoard(access.board.id, SOCKET_EVENTS.activityCreated, {
+        boardId: access.board.id,
+        activity: moveActivity,
+      });
+    }
 
     const body: CardResponse = { card: toCardDto(updated) };
     res.status(200).json(body);

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import {
   BOARD_BROADCAST_EVENTS,
+  CARD_DETAIL_EVENTS,
   SOCKET_EVENTS,
+  type ActivityItemDto,
   type BoardJoinAck,
   type BoardPresencePayload,
   type PresenceViewer,
@@ -32,6 +34,7 @@ import {
   createCard,
   createList,
   getBoard,
+  listBoardActivity,
   moveCard,
   moveList,
   updateList,
@@ -41,6 +44,7 @@ import { createBoardSocket } from "../lib/socket";
 import { labelColorClass } from "../lib/labelColors";
 import CardModal, { dueStatus } from "./CardModal";
 import { progress } from "./CardChecklists";
+import ActivityFeed from "./ActivityFeed";
 import FilterBar, { EMPTY_BOARD_FILTER, type BoardFilterValue } from "./FilterBar";
 
 type DragData =
@@ -72,9 +76,11 @@ interface CardMoveIntent {
  */
 export default function BoardView({
   boardId,
+  currentUserId,
   onBack,
 }: {
   boardId: string;
+  currentUserId: string;
   onBack: () => void;
 }): JSX.Element {
   const [data, setData] = useState<BoardDetailResponse | null>(null);
@@ -84,6 +90,9 @@ export default function BoardView({
   const [mutating, setMutating] = useState(false);
   const [live, setLive] = useState(false);
   const [viewers, setViewers] = useState<PresenceViewer[]>([]);
+  const [liveTick, setLiveTick] = useState(0);
+  const [showActivity, setShowActivity] = useState(false);
+  const [boardActivity, setBoardActivity] = useState<ActivityItemDto[]>([]);
 
   // Filter state is debounced so typing in the search box does not fire a
   // request per keystroke, while select/chip changes settle almost instantly.
@@ -181,11 +190,17 @@ export default function BoardView({
       onBackRef.current();
     });
 
+    // Comment/activity events change card detail (and the activity feed) but
+    // not the board snapshot, so they bump a refresh tick instead of reloading.
+    const bumpTick = (): void => setLiveTick((value) => value + 1);
+    for (const event of CARD_DETAIL_EVENTS) socket.on(event, bumpTick);
+
     for (const event of BOARD_BROADCAST_EVENTS) socket.on(event, scheduleReload);
 
     return () => {
       if (timer !== null) clearTimeout(timer);
       for (const event of BOARD_BROADCAST_EVENTS) socket.off(event, scheduleReload);
+      for (const event of CARD_DETAIL_EVENTS) socket.off(event, bumpTick);
       socket.emit(SOCKET_EVENTS.boardLeave, { boardId });
       socket.disconnect();
     };
@@ -228,7 +243,25 @@ export default function BoardView({
   );
 
   const canEdit = data !== null && data.board.role !== "VIEWER";
+  const canModerate = data !== null && data.board.role === "ADMIN";
   const canDrag = canEdit && !mutating;
+
+  // Board activity feed: fetched while the panel is open and on live ticks.
+  useEffect(() => {
+    if (!showActivity) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await listBoardActivity(boardId);
+        if (!cancelled) setBoardActivity(res.activity);
+      } catch (err) {
+        if (!cancelled) setError(describeApiError(err));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [showActivity, liveTick, boardId]);
 
   function onDragStart(event: DragStartEvent): void {
     const dragData = event.active.data.current as DragData | undefined;
@@ -350,6 +383,14 @@ export default function BoardView({
             {viewer.role ? <span className="text-slate-400">· {viewer.role}</span> : null}
           </span>
         ))}
+        <button
+          type="button"
+          data-testid="activity-toggle"
+          onClick={() => setShowActivity((value) => !value)}
+          className="ml-auto rounded-lg border border-slate-300 px-3 py-1 text-xs font-medium text-slate-600 transition hover:bg-slate-50"
+        >
+          {showActivity ? "Hide activity" : "Activity"}
+        </button>
       </div>
 
       {error ? (
@@ -410,11 +451,34 @@ export default function BoardView({
           boardId={boardId}
           labels={data?.labels ?? []}
           members={data?.members ?? []}
+          currentUserId={currentUserId}
           canEdit={canEdit}
+          canModerate={canModerate}
+          liveTick={liveTick}
           onClose={() => setOpenCardId(null)}
           onChanged={reload}
           onError={setError}
         />
+      ) : null}
+
+      {showActivity ? (
+        <aside
+          data-testid="board-activity-panel"
+          className="fixed inset-y-0 right-0 z-10 flex w-full max-w-sm flex-col gap-3 overflow-y-auto bg-white p-5 shadow-xl ring-1 ring-slate-200"
+        >
+          <div className="flex items-center justify-between">
+            <h3 className="text-base font-semibold">Board activity</h3>
+            <button
+              type="button"
+              data-testid="activity-close"
+              onClick={() => setShowActivity(false)}
+              className="rounded px-2 py-1 text-xs text-slate-500 transition hover:text-slate-900"
+            >
+              Close
+            </button>
+          </div>
+          <ActivityFeed items={boardActivity} />
+        </aside>
       ) : null}
     </div>
   );

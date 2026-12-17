@@ -1,4 +1,5 @@
 import type {
+  ActivityLog,
   Board,
   BoardMember,
   Card,
@@ -6,6 +7,7 @@ import type {
   CardLabel,
   Checklist,
   ChecklistItem,
+  Comment,
   Label,
   List,
   User,
@@ -14,12 +16,14 @@ import type {
 } from "@prisma/client";
 import { Prisma } from "@prisma/client";
 import type {
+  ActivityItemDto,
   Board as BoardDto,
   BoardMember as BoardMemberDto,
   CardAssigneeDto,
   CardDto,
   ChecklistDto,
   ChecklistItemDto,
+  CommentDto,
   LabelDto,
   ListDto,
   Workspace as WorkspaceDto,
@@ -168,5 +172,48 @@ export function toCardAssigneeDto(assignee: CardAssignee & { user: User }): Card
     name: assignee.user.name,
     email: assignee.user.email,
     createdAt: assignee.createdAt.toISOString(),
+  };
+}
+
+/** Comment row with the author's display name (never the email). */
+export type CommentWithAuthor = Comment & { author: { name: string | null } };
+
+export const commentInclude = {
+  author: { select: { name: true } },
+} as const satisfies Prisma.CommentInclude;
+
+export function toCommentDto(comment: CommentWithAuthor): CommentDto {
+  return {
+    id: comment.id,
+    cardId: comment.cardId,
+    authorId: comment.authorId,
+    authorName: comment.author.name,
+    body: comment.body,
+    editedAt: isoOrNull(comment.editedAt),
+    createdAt: comment.createdAt.toISOString(),
+    updatedAt: comment.updatedAt.toISOString(),
+  };
+}
+
+export type ActivityWithActor = ActivityLog & { actor: { name: string | null } | null };
+
+export const activityInclude = {
+  actor: { select: { name: true } },
+} as const satisfies Prisma.ActivityLogInclude;
+
+export function toActivityDto(row: ActivityWithActor): ActivityItemDto {
+  const payload =
+    row.payloadJson && typeof row.payloadJson === "object" && !Array.isArray(row.payloadJson)
+      ? (row.payloadJson as Record<string, unknown>)
+      : null;
+  return {
+    id: row.id,
+    boardId: row.boardId,
+    cardId: row.cardId,
+    verb: row.verb as ActivityItemDto["verb"],
+    payload,
+    actorId: row.actorId,
+    actorName: row.actor?.name ?? null,
+    createdAt: row.createdAt.toISOString(),
   };
 }

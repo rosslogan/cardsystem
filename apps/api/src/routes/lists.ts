@@ -17,6 +17,7 @@ import { sendError, sendValidationError } from "../http";
 import { rankBetween, resolveInsertNeighbours, resolveMoveNeighbours, sortByRank } from "../rank";
 import { requireAuth } from "../auth/middleware";
 import { emitToBoard } from "../realtime";
+import { recordActivity } from "../activity";
 
 export function createListsRouter(config: AppConfig): Router {
   const router = Router();
@@ -71,6 +72,19 @@ export function createListsRouter(config: AppConfig): Router {
       wasArchivedByThisCall ? SOCKET_EVENTS.listArchived : SOCKET_EVENTS.listUpdated,
       { boardId: access.board.id, list: toListDto(updated) },
     );
+
+    const patchActivity = await recordActivity({
+      boardId: access.board.id,
+      actorId: userId,
+      verb: wasArchivedByThisCall ? "list.archived" : "list.updated",
+      payload: { listId: listId, archived: updated.archivedAt !== null },
+    });
+    if (patchActivity) {
+      emitToBoard(access.board.id, SOCKET_EVENTS.activityCreated, {
+        boardId: access.board.id,
+        activity: patchActivity,
+      });
+    }
 
     const body: ListResponse = { list: toListDto(updated) };
     res.status(200).json(body);
@@ -135,6 +149,19 @@ export function createListsRouter(config: AppConfig): Router {
       list: toListDto(updated),
     });
 
+    const moveActivity = await recordActivity({
+      boardId: access.list.boardId,
+      actorId: userId,
+      verb: "list.moved",
+      payload: { listId: listId },
+    });
+    if (moveActivity) {
+      emitToBoard(access.list.boardId, SOCKET_EVENTS.activityCreated, {
+        boardId: access.list.boardId,
+        activity: moveActivity,
+      });
+    }
+
     const body: ListResponse = { list: toListDto(updated) };
     res.status(200).json(body);
   });
@@ -176,6 +203,19 @@ export function createListsRouter(config: AppConfig): Router {
       boardId: access.board.id,
       list: toListDto(updated),
     });
+
+    const deleteActivity = await recordActivity({
+      boardId: access.board.id,
+      actorId: userId,
+      verb: "list.archived",
+      payload: { listId: listId },
+    });
+    if (deleteActivity) {
+      emitToBoard(access.board.id, SOCKET_EVENTS.activityCreated, {
+        boardId: access.board.id,
+        activity: deleteActivity,
+      });
+    }
 
     const body: ListResponse = { list: toListDto(updated) };
     res.status(200).json(body);
@@ -241,6 +281,20 @@ export function createListsRouter(config: AppConfig): Router {
       boardId: access.board.id,
       card: toCardDto(card),
     });
+
+    const cardActivity = await recordActivity({
+      boardId: access.board.id,
+      cardId: card.id,
+      actorId: userId,
+      verb: "card.created",
+      payload: { listId },
+    });
+    if (cardActivity) {
+      emitToBoard(access.board.id, SOCKET_EVENTS.activityCreated, {
+        boardId: access.board.id,
+        activity: cardActivity,
+      });
+    }
 
     const body: CardResponse = { card: toCardDto(card) };
     res.status(201).json(body);

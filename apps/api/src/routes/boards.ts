@@ -21,15 +21,18 @@ import { sendError, sendValidationError } from "../http";
 import { rankBetween, resolveInsertNeighbours, sortByRank } from "../rank";
 import { matchesFilter, resolveFilter, scopeOnlyFilter } from "../filter";
 import { createBoardLabelsRouter } from "./labels";
+import { createBoardActivityRouter } from "./activity";
 import { emitToBoard, kickUserFromBoard } from "../realtime";
+import { recordActivity } from "../activity";
 import { requireAuth } from "../auth/middleware";
 
 export function createBoardsRouter(config: AppConfig): Router {
   const router = Router();
   router.use(requireAuth(config));
 
-  // Board-scoped labels.
+  // Board-scoped labels and activity stream.
   router.use("/:boardId/labels", createBoardLabelsRouter(config));
+  router.use("/:boardId/activity", createBoardActivityRouter(config));
 
   // Create a board inside an accessible workspace. The creator becomes board ADMIN.
   // Boards start empty (no starter lists) so the MVP stays deterministic.
@@ -210,6 +213,16 @@ export function createBoardsRouter(config: AppConfig): Router {
       list: toListDto(list),
     });
 
+    const activity = await recordActivity({
+      boardId,
+      actorId: userId,
+      verb: "list.created",
+      payload: { listId: list.id },
+    });
+    if (activity) {
+      emitToBoard(boardId, SOCKET_EVENTS.activityCreated, { boardId, activity });
+    }
+
     const body: ListResponse = { list: toListDto(list) };
     res.status(201).json(body);
   });
@@ -256,6 +269,16 @@ export function createBoardsRouter(config: AppConfig): Router {
     emitToBoard(boardId, SOCKET_EVENTS.boardUpdated, {
       board: toBoardDto(updated, access.effectiveBoardRole),
     });
+
+    const activity = await recordActivity({
+      boardId,
+      actorId: userId,
+      verb: "board.updated",
+      payload: null,
+    });
+    if (activity) {
+      emitToBoard(boardId, SOCKET_EVENTS.activityCreated, { boardId, activity });
+    }
 
     const body: BoardResponse = {
       board: toBoardDto(updated, access.effectiveBoardRole),

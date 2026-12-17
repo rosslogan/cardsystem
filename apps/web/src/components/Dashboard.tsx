@@ -69,7 +69,13 @@ export default function Dashboard({ auth }: { auth: UseAuthResult }): JSX.Elemen
   }
 
   if (openBoardId) {
-    return <BoardView boardId={openBoardId} onBack={() => setOpenBoardId(null)} />;
+    return (
+      <BoardView
+        boardId={openBoardId}
+        currentUserId={auth.user?.id ?? ""}
+        onBack={() => setOpenBoardId(null)}
+      />
+    );
   }
 
   const currentWorkspace = detail?.workspace ?? null;

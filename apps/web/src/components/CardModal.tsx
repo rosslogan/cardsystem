@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import type { BoardMember, CardDto, LabelDto } from "@cardsystem/shared";
+import type { ActivityItemDto, BoardMember, CardDto, LabelDto } from "@cardsystem/shared";
 import {
   addCardAssignee,
+  listCardActivity,
   removeCardAssignee,
   updateCard,
   type CardInput,
@@ -10,6 +11,8 @@ import { describeApiError } from "../lib/errors";
 import type { MutationRunner } from "../lib/runner";
 import CardLabels from "./CardLabels";
 import CardChecklists from "./CardChecklists";
+import CardComments from "./CardComments";
+import ActivityFeed from "./ActivityFeed";
 
 export type DueStatus = "overdue" | "due-soon" | null;
 
@@ -44,7 +47,10 @@ export default function CardModal({
   boardId,
   labels,
   members,
+  currentUserId,
   canEdit,
+  canModerate,
+  liveTick,
   onClose,
   onChanged,
   onError,
@@ -53,7 +59,10 @@ export default function CardModal({
   boardId: string;
   labels: LabelDto[];
   members: BoardMember[];
+  currentUserId: string;
   canEdit: boolean;
+  canModerate: boolean;
+  liveTick: number;
   onClose: () => void;
   onChanged: () => Promise<void>;
   onError: (message: string) => void;
@@ -67,6 +76,20 @@ export default function CardModal({
   const [dueDate, setDueDate] = useState(toDateInput(card.dueDate));
   const [busy, setBusy] = useState(false);
   const [rowError, setRowError] = useState<string | null>(null);
+  const [activity, setActivity] = useState<ActivityItemDto[]>([]);
+
+  const refreshActivity = useCallback(async () => {
+    try {
+      const res = await listCardActivity(card.id);
+      setActivity(res.activity);
+    } catch (err) {
+      onError(describeApiError(err));
+    }
+  }, [card.id, onError]);
+
+  useEffect(() => {
+    void refreshActivity();
+  }, [refreshActivity, liveTick]);
 
   // Reset drafts whenever the underlying card changes (e.g. after a reload).
   useEffect(() => {
@@ -394,6 +417,21 @@ export default function CardModal({
         />
 
         <CardChecklists card={card} canEdit={canEdit} runner={runner} />
+
+        <CardComments
+          cardId={card.id}
+          currentUserId={currentUserId}
+          canEdit={canEdit}
+          canModerate={canModerate}
+          liveTick={liveTick}
+          onError={onError}
+          onChanged={() => void refreshActivity()}
+        />
+
+        <section className="mt-5 border-t border-slate-100 pt-4">
+          <h4 className="mb-2 text-sm font-semibold text-slate-600">Activity</h4>
+          <ActivityFeed items={activity} />
+        </section>
       </div>
     </div>
   );

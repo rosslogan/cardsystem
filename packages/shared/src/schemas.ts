@@ -565,3 +565,77 @@ export const MoveCardSchema = z.object({
   afterCardId: IdSchema.nullish(),
 });
 export type MoveCardInput = z.infer<typeof MoveCardSchema>;
+
+// ---------------------------------------------------------------------------
+// Comments & activity streams (M4.0)
+// ---------------------------------------------------------------------------
+
+/**
+ * A card comment. `body` is user content and MUST never be written to
+ * application logs. `authorName` is a display name for board members only -
+ * no email address is exposed.
+ */
+export const CommentDtoSchema = z.object({
+  id: IdSchema,
+  cardId: IdSchema,
+  authorId: IdSchema,
+  authorName: z.string().nullable(),
+  body: z.string(),
+  editedAt: TimestampSchema.nullable(),
+  createdAt: TimestampSchema,
+  updatedAt: TimestampSchema,
+});
+export type CommentDto = z.infer<typeof CommentDtoSchema>;
+
+const CommentBodySchema = z.string().trim().min(1).max(10_000);
+
+export const CreateCommentSchema = z.object({ body: CommentBodySchema });
+export type CreateCommentInput = z.infer<typeof CreateCommentSchema>;
+
+export const UpdateCommentSchema = z.object({ body: CommentBodySchema });
+export type UpdateCommentInput = z.infer<typeof UpdateCommentSchema>;
+
+export const CommentResponseSchema = z.object({ comment: CommentDtoSchema });
+export type CommentResponse = z.infer<typeof CommentResponseSchema>;
+
+export const CommentListResponseSchema = z.object({ comments: z.array(CommentDtoSchema) });
+export type CommentListResponse = z.infer<typeof CommentListResponseSchema>;
+
+/** Structural verbs recorded in the activity stream (never user content). */
+export const ACTIVITY_VERBS = [
+  "board.updated",
+  "list.created",
+  "list.updated",
+  "list.archived",
+  "list.moved",
+  "card.created",
+  "card.updated",
+  "card.archived",
+  "card.restored",
+  "card.moved",
+  "comment.created",
+  "comment.updated",
+  "comment.deleted",
+] as const;
+
+export const ActivityVerbSchema = z.enum(ACTIVITY_VERBS);
+export type ActivityVerb = z.infer<typeof ActivityVerbSchema>;
+
+/**
+ * One activity stream entry. `payload` carries structural identifiers only
+ * (ids, booleans) - never titles, descriptions or comment bodies.
+ */
+export const ActivityItemDtoSchema = z.object({
+  id: IdSchema,
+  boardId: IdSchema,
+  cardId: IdSchema.nullable(),
+  verb: ActivityVerbSchema,
+  payload: z.record(z.unknown()).nullable(),
+  actorId: IdSchema.nullable(),
+  actorName: z.string().nullable(),
+  createdAt: TimestampSchema,
+});
+export type ActivityItemDto = z.infer<typeof ActivityItemDtoSchema>;
+
+export const ActivityListResponseSchema = z.object({ activity: z.array(ActivityItemDtoSchema) });
+export type ActivityListResponse = z.infer<typeof ActivityListResponseSchema>;

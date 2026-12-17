@@ -9,6 +9,9 @@ import {
   CardResponseSchema,
   ChecklistItemResponseSchema,
   ChecklistResponseSchema,
+  CommentListResponseSchema,
+  CommentResponseSchema,
+  ActivityListResponseSchema,
   HealthResponseSchema,
   LabelListResponseSchema,
   LabelResponseSchema,
@@ -32,6 +35,9 @@ import {
   type ChecklistItemDto,
   type ChecklistItemResponse,
   type ChecklistResponse,
+  type CommentListResponse,
+  type CommentResponse,
+  type ActivityListResponse,
   type DueFilter,
   type HealthResponse,
   type LabelColor,
@@ -316,7 +322,6 @@ export function moveCard(
 }
 
 export type { CardDto, BoardFilterSummary };
-
 // ---------------------------------------------------------------------------
 // Labels & checklists (M2.1)
 // ---------------------------------------------------------------------------
@@ -407,6 +412,40 @@ export function updateChecklistItem(
 
 export function deleteChecklistItem(itemId: string): Promise<OkResponse> {
   return requestJson(`/api/checklist-items/${itemId}`, OkResponseSchema, { method: "DELETE" });
+}
+
+// ---------------------------------------------------------------------------
+// Comments & activity (M4.0)
+// ---------------------------------------------------------------------------
+
+export function listComments(cardId: string): Promise<CommentListResponse> {
+  return requestJson(`/api/cards/${cardId}/comments`, CommentListResponseSchema);
+}
+
+export function createComment(cardId: string, body: string): Promise<CommentResponse> {
+  return requestJson(`/api/cards/${cardId}/comments`, CommentResponseSchema, {
+    method: "POST",
+    body: { body },
+  });
+}
+
+export function updateComment(commentId: string, body: string): Promise<CommentResponse> {
+  return requestJson(`/api/comments/${commentId}`, CommentResponseSchema, {
+    method: "PATCH",
+    body: { body },
+  });
+}
+
+export function deleteComment(commentId: string): Promise<OkResponse> {
+  return requestJson(`/api/comments/${commentId}`, OkResponseSchema, { method: "DELETE" });
+}
+
+export function listCardActivity(cardId: string): Promise<ActivityListResponse> {
+  return requestJson(`/api/cards/${cardId}/activity`, ActivityListResponseSchema);
+}
+
+export function listBoardActivity(boardId: string): Promise<ActivityListResponse> {
+  return requestJson(`/api/boards/${boardId}/activity`, ActivityListResponseSchema);
 }
 
 export type { ChecklistItemDto };
