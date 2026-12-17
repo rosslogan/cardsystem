@@ -14,6 +14,13 @@ import { createCommentsRouter } from "./routes/comments";
 import { createNotificationsRouter } from "./routes/notifications";
 import { createAttachmentsRouter } from "./routes/attachments";
 import { createStorageProvider } from "./storage";
+import { createSsoRouter } from "./routes/sso";
+import { createOidcBoundary, type OidcTokenBoundary } from "./oidc";
+
+export interface AppDependencies {
+  /** Inject the OIDC boundary so tests run offline and deterministically. */
+  oidc?: OidcTokenBoundary | null;
+}
 import { createLabelsRouter } from "./routes/labels";
 import { createChecklistsRouter, createChecklistItemsRouter } from "./routes/checklists";
 
@@ -23,11 +30,14 @@ import { createChecklistsRouter, createChecklistItemsRouter } from "./routes/che
  * Logging policy: only method, pathname (never query string), status and
  * duration are logged. Request/response bodies are never logged.
  */
-export function createApp(config: AppConfig): Express {
+export function createApp(config: AppConfig, deps: AppDependencies = {}): Express {
   const app = express();
 
   // Attachment storage backend (local disk by default).
   const storage = createStorageProvider(config);
+  // OIDC boundary: injectable; defaults to the real Entra implementation when
+  // SSO is configured.
+  const oidc = deps.oidc !== undefined ? deps.oidc : createOidcBoundary(config);
 
   app.disable("x-powered-by");
   app.set("trust proxy", true);
@@ -67,6 +77,7 @@ export function createApp(config: AppConfig): Express {
 
   app.use("/api/health", healthRouter);
   app.use("/api/auth", createAuthRouter(config));
+  app.use("/api/auth/sso", createSsoRouter(config, oidc));
   app.use("/api/workspaces", createWorkspacesRouter(config));
   app.use("/api/boards", createBoardsRouter(config));
   app.use("/api/lists", createListsRouter(config));

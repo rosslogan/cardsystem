@@ -96,9 +96,19 @@ export const SessionInfoSchema = z.object({
 });
 export type SessionInfo = z.infer<typeof SessionInfoSchema>;
 
+export const SsoProviderSchema = z.enum(["entra"]);
+export type SsoProvider = z.infer<typeof SsoProviderSchema>;
+
 export const AuthConfigResponseSchema = z.object({
   allowPublicRegistration: z.boolean(),
   idleTimeoutMinutes: z.number().int().positive(),
+  /** True when an SSO provider is configured; the client shows a button. */
+  ssoEnabled: z.boolean(),
+  ssoProvider: SsoProviderSchema.nullable(),
+  /** Same-origin URL that starts the OIDC authorization-code flow. */
+  ssoLoginUrl: z.string().nullable(),
+  /** False when the deployment locked local credentials out. */
+  localLoginEnabled: z.boolean(),
 });
 export type AuthConfigResponse = z.infer<typeof AuthConfigResponseSchema>;
 
@@ -752,3 +762,22 @@ export type AttachmentResponse = z.infer<typeof AttachmentResponseSchema>;
 
 export const AttachmentDeleteResponseSchema = z.object({ ok: z.literal(true) });
 export type AttachmentDeleteResponse = z.infer<typeof AttachmentDeleteResponseSchema>;
+
+
+// ---------------------------------------------------------------------------
+// Entra group -> workspace role mapping (M6.0)
+// ---------------------------------------------------------------------------
+
+/**
+ * One mapping rule: members of the Entra group `groupId` become a member of
+ * `workspaceId` with `role` after signing in through SSO.
+ */
+export const EntraGroupRoleRuleSchema = z.object({
+  groupId: z.string().min(1),
+  workspaceId: IdSchema,
+  role: WorkspaceRoleSchema,
+});
+export type EntraGroupRoleRule = z.infer<typeof EntraGroupRoleRuleSchema>;
+
+export const EntraGroupRoleMapSchema = z.array(EntraGroupRoleRuleSchema);
+export type EntraGroupRoleMap = z.infer<typeof EntraGroupRoleMapSchema>;

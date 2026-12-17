@@ -25,7 +25,15 @@ afterAll(async () => {
 describe("GET /api/auth/config", () => {
   it("reports registration disabled and the idle timeout by default", async () => {
     const res = await request(makeApp(REGISTRATION_OFF)).get("/api/auth/config").expect(200);
-    expect(res.body).toEqual({ allowPublicRegistration: false, idleTimeoutMinutes: 30 });
+    // M6.0 extended this payload with the SSO/local-login availability fields.
+    expect(res.body).toEqual({
+      allowPublicRegistration: false,
+      idleTimeoutMinutes: 30,
+      ssoEnabled: false,
+      ssoProvider: null,
+      ssoLoginUrl: null,
+      localLoginEnabled: true,
+    });
   });
 
   it("reports registration enabled when configured", async () => {

@@ -44,11 +44,19 @@ export function createAuthRouter(config: AppConfig): Router {
     const body: AuthConfigResponse = {
       allowPublicRegistration: config.ALLOW_PUBLIC_REGISTRATION,
       idleTimeoutMinutes: config.SESSION_IDLE_TIMEOUT_MINUTES,
+      ssoEnabled: config.entra !== null,
+      ssoProvider: config.entra !== null ? "entra" : null,
+      ssoLoginUrl: config.entra !== null ? "/api/auth/sso/entra/start" : null,
+      localLoginEnabled: !config.DISABLE_LOCAL_LOGIN,
     };
     res.status(200).json(body);
   });
 
   router.post("/register", async (req: Request, res: Response) => {
+    if (config.DISABLE_LOCAL_LOGIN) {
+      res.status(403).json({ error: "local_login_disabled" });
+      return;
+    }
     if (!config.ALLOW_PUBLIC_REGISTRATION) {
       res.status(403).json({ error: "registration_disabled" });
       return;
@@ -97,6 +105,11 @@ export function createAuthRouter(config: AppConfig): Router {
   });
 
   router.post("/login", async (req: Request, res: Response) => {
+    if (config.DISABLE_LOCAL_LOGIN) {
+      res.status(403).json({ error: "local_login_disabled" });
+      return;
+    }
+
     const parsed = LoginSchema.safeParse(req.body);
     if (!parsed.success) {
       badRequest(res, parsed.error.issues);
@@ -106,8 +119,10 @@ export function createAuthRouter(config: AppConfig): Router {
     const user = await prisma.user.findUnique({ where: { email: parsed.data.email } });
 
     // Uniform failure path: no distinction between "unknown user" and "bad
-    // password", and no PHI (email/password) ever recorded.
-    const canLoginLocally = Boolean(user && user.passwordHash && user.authProvider === "local");
+    // password", and no PHI (email/password) ever recorded. Any account with a
+    // password hash may sign in locally - including a user who also linked an
+    // SSO identity, so linking never removes working credentials.
+    const canLoginLocally = Boolean(user && user.passwordHash);
     const passwordOk = canLoginLocally
       ? await verifyPassword(parsed.data.password, user!.passwordHash!)
       : false;

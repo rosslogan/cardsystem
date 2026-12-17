@@ -3,13 +3,33 @@ import type { UseAuthResult } from "../hooks/useAuth";
 
 type Mode = "login" | "register";
 
+/** Outcome flags the SSO callback appends to the return URL. */
+function readSsoOutcome(): { state: string | null; reason: string | null } {
+  if (typeof window === "undefined") return { state: null, reason: null };
+  const params = new URLSearchParams(window.location.search);
+  const state = params.get("sso");
+  const reason = params.get("reason");
+  if (state || reason) {
+    // Keep the address bar clean after surfacing the message.
+    const url = new URL(window.location.href);
+    url.searchParams.delete("sso");
+    url.searchParams.delete("reason");
+    window.history.replaceState({}, "", url.toString());
+  }
+  return { state, reason };
+}
+
 export default function AuthScreen({ auth }: { auth: UseAuthResult }): JSX.Element {
   const [mode, setMode] = useState<Mode>("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
+  const [ssoOutcome] = useState(readSsoOutcome);
 
   const registrationAllowed = auth.config?.allowPublicRegistration ?? false;
+  const ssoEnabled = auth.config?.ssoEnabled ?? false;
+  const ssoLoginUrl = auth.config?.ssoLoginUrl ?? null;
+  const localLoginEnabled = auth.config?.localLoginEnabled ?? true;
 
   async function onSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -27,6 +47,35 @@ export default function AuthScreen({ auth }: { auth: UseAuthResult }): JSX.Eleme
 
   return (
     <section className="mx-auto w-full max-w-md rounded-xl bg-white p-6 shadow-sm ring-1 ring-slate-200">
+      {ssoOutcome.state === "error" ? (
+        <p role="alert" className="mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+          Single sign-on failed{ssoOutcome.reason ? ` (${ssoOutcome.reason})` : ""}. Please try
+          again or contact an administrator.
+        </p>
+      ) : null}
+
+      {ssoEnabled ? (
+        <div className="mb-4 flex flex-col gap-2">
+          <button
+            type="button"
+            data-testid="sso-signin"
+            onClick={() => ssoLoginUrl && window.location.assign(ssoLoginUrl)}
+            className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+          >
+            Sign in with Microsoft Entra ID
+          </button>
+          {localLoginEnabled ? (
+            <p className="text-center text-xs text-slate-400">or use your local credentials</p>
+          ) : (
+            <p className="text-center text-xs text-slate-400">
+              Local sign-in is disabled on this deployment.
+            </p>
+          )}
+        </div>
+      ) : null}
+
+      {!localLoginEnabled ? null : (
+        <>
       {registrationAllowed ? (
         <div className="mb-4 grid grid-cols-2 gap-1 rounded-lg bg-slate-100 p-1 text-sm">
           <ModeButton active={mode === "login"} onClick={() => switchMode("login")} testId="auth-mode-login">
@@ -113,6 +162,8 @@ export default function AuthScreen({ auth }: { auth: UseAuthResult }): JSX.Eleme
           Public registration is disabled. Contact an administrator for access.
         </p>
       ) : null}
+        </>
+      )}
     </section>
   );
 }

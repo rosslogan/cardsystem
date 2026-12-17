@@ -2,7 +2,9 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { config as dotenvConfig } from "dotenv";
 import { z } from "zod";
+import { EntraGroupRoleMapSchema, type EntraGroupRoleRule } from "@cardsystem/shared";
 import { DEFAULT_ALLOWED_MIME_TYPES } from "./storage";
+import type { EntraSettings } from "./oidc";
 
 /**
  * Load `.env` files from the workspace.
@@ -41,8 +43,7 @@ const EnvSchema = z.object({
     .enum(["true", "false"])
     .default("false")
     .transform((v) => v === "true"),
-  STORAGE_PROVIDER: z.enum(["local", "s3"]).default("local"),
-  LOCAL_STORAGE_PATH: z.string().default("/app/uploads"),
+  STORAGE_PROVIDER: z.enum(["local", "s3"]).default("local"),  LOCAL_STORAGE_PATH: z.string().default("/app/uploads"),
   /** Maximum accepted attachment size in bytes (default 10 MiB). */
   MAX_UPLOAD_BYTES: z.coerce.number().int().positive().default(10 * 1024 * 1024),
   /** Comma-separated MIME allow-list for attachments. */
@@ -59,11 +60,30 @@ const EnvSchema = z.object({
     ),
   // Comma-separated list of allowed browser origins.
   CORS_ORIGIN: z.string().default("http://localhost:5173"),
+  // --- Microsoft Entra ID (OIDC) SSO -------------------------------------
+  ENTRA_TENANT_ID: z.string().optional(),
+  ENTRA_CLIENT_ID: z.string().optional(),
+  ENTRA_CLIENT_SECRET: z.string().optional(),
+  ENTRA_REDIRECT_URI: z.string().optional(),
+  /** JSON array of { groupId, workspaceId, role } mapping rules. */
+  ENTRA_GROUP_ROLE_MAP_JSON: z.string().optional(),
+  /** When true, local password login and registration are refused. */
+  DISABLE_LOCAL_LOGIN: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((value) => value === "true"),
+  /** Lifetime of a pending SSO authorization flow. */
+  SSO_FLOW_TTL_SECONDS: z.coerce.number().int().positive().default(600),
 });
 
 export type AppConfig = z.infer<typeof EnvSchema> & {
   corsOrigins: string[];
   cookieSecure: boolean;
+  /** Entra settings, or null when SSO is not configured. */
+  entra: EntraSettings | null;
+  entraGroupRoleMap: EntraGroupRoleRule[];
+  /** Origin the SSO callback redirects back to. */
+  webAppUrl: string;
 };
 
 export function loadConfig(env?: NodeJS.ProcessEnv): AppConfig {
@@ -84,5 +104,55 @@ export function loadConfig(env?: NodeJS.ProcessEnv): AppConfig {
     .filter(Boolean);
   const cookieSecure =
     parsed.data.COOKIE_SECURE ?? parsed.data.NODE_ENV === "production";
-  return { ...parsed.data, corsOrigins, cookieSecure };
+
+  // Entra is all-or-nothing: a partial configuration is a startup error rather
+  // than a silently broken login button.
+  const entraValues = [
+    parsed.data.ENTRA_TENANT_ID,
+    parsed.data.ENTRA_CLIENT_ID,
+    parsed.data.ENTRA_CLIENT_SECRET,
+    parsed.data.ENTRA_REDIRECT_URI,
+  ];
+  const anyEntraValue = entraValues.some((value) => value !== undefined && value.length > 0);
+  if (anyEntraValue && entraValues.some((value) => !value)) {
+    throw new Error(
+      "Incomplete Entra configuration: set ENTRA_TENANT_ID, ENTRA_CLIENT_ID, ENTRA_CLIENT_SECRET and ENTRA_REDIRECT_URI together",
+    );
+  }
+  const entra: EntraSettings | null = anyEntraValue
+    ? {
+        tenantId: parsed.data.ENTRA_TENANT_ID!,
+        clientId: parsed.data.ENTRA_CLIENT_ID!,
+        clientSecret: parsed.data.ENTRA_CLIENT_SECRET!,
+        redirectUri: parsed.data.ENTRA_REDIRECT_URI!,
+      }
+    : null;
+
+  let entraGroupRoleMap: EntraGroupRoleRule[] = [];
+  if (parsed.data.ENTRA_GROUP_ROLE_MAP_JSON && parsed.data.ENTRA_GROUP_ROLE_MAP_JSON.trim()) {
+    let raw: unknown;
+    try {
+      raw = JSON.parse(parsed.data.ENTRA_GROUP_ROLE_MAP_JSON);
+    } catch {
+      throw new Error("ENTRA_GROUP_ROLE_MAP_JSON must be valid JSON");
+    }
+    const mapped = EntraGroupRoleMapSchema.safeParse(raw);
+    if (!mapped.success) {
+      throw new Error(
+        `ENTRA_GROUP_ROLE_MAP_JSON is invalid: ${mapped.error.issues
+          .map((issue) => issue.path.join("."))
+          .join(", ")}`,
+      );
+    }
+    entraGroupRoleMap = mapped.data;
+  }
+
+  return {
+    ...parsed.data,
+    corsOrigins,
+    cookieSecure,
+    entra,
+    entraGroupRoleMap,
+    webAppUrl: corsOrigins[0] ?? "http://localhost:5173",
+  };
 }

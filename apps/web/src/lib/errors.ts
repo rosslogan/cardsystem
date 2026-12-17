@@ -16,6 +16,10 @@ export function describeApiError(err: unknown): string {
         return "The start date must be on or before the due date.";
       case "session_expired":
         return "Your session expired due to inactivity. Please sign in again.";
+      case "local_login_disabled":
+        return "Local sign-in is disabled. Please use single sign-on.";
+      case "sso_not_configured":
+        return "Single sign-on is not configured on this deployment.";
       case "unauthenticated":
         return "Please sign in to continue.";
       default:

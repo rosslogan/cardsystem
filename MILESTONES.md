@@ -40,4 +40,4 @@ implemented, verified, and committed.
 
 ## Epic 6 — Enterprise Identity
 
-- [ ] M6.0 — Microsoft Entra ID OIDC SSO & Group Role Mapping
+- [x] M6.0 — Microsoft Entra ID OIDC SSO & Group Role Mapping
