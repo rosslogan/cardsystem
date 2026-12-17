@@ -1,5 +1,6 @@
 import {
   CreateCardSchema,
+  MoveListSchema,
   UpdateListSchema,
   type CardResponse,
   type ListResponse,
@@ -11,7 +12,7 @@ import { auditAuthzDenied, canEditBoardContent, getListAccess } from "../access"
 import { prisma } from "../db";
 import { toCardDto, toListDto } from "../dto";
 import { sendError, sendValidationError } from "../http";
-import { rankBetween, resolveInsertNeighbours, sortByRank } from "../rank";
+import { rankBetween, resolveInsertNeighbours, resolveMoveNeighbours, sortByRank } from "../rank";
 import { requireAuth } from "../auth/middleware";
 
 export function createListsRouter(config: AppConfig): Router {
@@ -59,6 +60,64 @@ export function createListsRouter(config: AppConfig): Router {
       entityId: listId,
       ipAddress: req.ip ?? null,
       metadataJson: { boardId: access.board.id, archived: updated.archivedAt !== null },
+    });
+
+    const body: ListResponse = { list: toListDto(updated) };
+    res.status(200).json(body);
+  });
+
+  // Move a list to a new position on its board (fractional rank only).
+  router.patch("/:listId/move", async (req: Request, res: Response) => {
+    const parsed = MoveListSchema.safeParse(req.body);
+    if (!parsed.success) {
+      sendValidationError(res, parsed.error.issues);
+      return;
+    }
+
+    const userId = req.user!.id;
+    const listId = req.params.listId;
+    const access = await getListAccess(userId, listId);
+
+    if (access.status === "not_found") {
+      sendError(res, 404, "list_not_found");
+      return;
+    }
+    if (
+      access.status === "forbidden" ||
+      !canEditBoardContent(access.effectiveBoardRole, access.workspaceMembership?.role)
+    ) {
+      await auditAuthzDenied(req, "list.move", "List", listId);
+      sendError(res, 403, "forbidden");
+      return;
+    }
+
+    const siblings = sortByRank(
+      await prisma.list.findMany({
+        where: { boardId: access.list.boardId, archivedAt: null, id: { not: listId } },
+      }),
+    );
+    const neighbours = resolveMoveNeighbours(
+      siblings.map((l) => ({ id: l.id, rank: l.rank })),
+      parsed.data.beforeListId,
+      parsed.data.afterListId,
+    );
+    if (!neighbours.ok) {
+      sendError(res, 400, "invalid_position");
+      return;
+    }
+
+    const updated = await prisma.list.update({
+      where: { id: listId },
+      data: { rank: rankBetween(neighbours.prevRank, neighbours.nextRank) },
+    });
+
+    await writeAudit({
+      actorId: userId,
+      action: AUDIT_ACTIONS.LIST_MOVE,
+      entityType: "List",
+      entityId: listId,
+      ipAddress: req.ip ?? null,
+      metadataJson: { boardId: access.list.boardId },
     });
 
     const body: ListResponse = { list: toListDto(updated) };

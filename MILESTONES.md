@@ -13,7 +13,7 @@ implemented, verified, and committed.
 
 - [x] M1.0 — Workspaces, Boards, RBAC & Append-Only AuditLog
 - [x] M1.1 — Lists & Cards CRUD + Fractional Indexing
-- [ ] M1.2 — Drag-and-Drop Reordering with @dnd-kit
+- [x] M1.2 — Drag-and-Drop Reordering with @dnd-kit
 
 ## Epic 2 — Card Depth
 

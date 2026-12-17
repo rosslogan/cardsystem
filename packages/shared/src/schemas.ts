@@ -45,14 +45,6 @@ const cuidLike = z
 export const TimestampSchema = z.string().datetime({ offset: true });
 export type Timestamp = z.infer<typeof TimestampSchema>;
 
-export const MoveCardSchema = z.object({
-  cardId: cuidLike,
-  targetListId: cuidLike,
-  // Rank of the neighbour the card should be placed after (null = first).
-  afterRank: RankSchema.nullable(),
-});
-export type MoveCardInput = z.infer<typeof MoveCardSchema>;
-
 export const LabelColorSchema = z.enum([
   "green",
   "yellow",
@@ -378,3 +370,29 @@ export const BoardDetailResponseSchema = z.object({
   lists: z.array(ListWithCardsSchema),
 });
 export type BoardDetailResponse = z.infer<typeof BoardDetailResponseSchema>;
+
+// ---------------------------------------------------------------------------
+// Reordering / moves (M1.2)
+// ---------------------------------------------------------------------------
+
+/**
+ * Insertion position expressed as neighbours.
+ *
+ * Resolution order: `after*` when supplied, otherwise `before*`, otherwise the
+ * item is moved to the end. Only the moved row's `rank` is written - no other
+ * row is renumbered.
+ */
+export const MoveListSchema = z.object({
+  beforeListId: IdSchema.nullish(),
+  afterListId: IdSchema.nullish(),
+});
+export type MoveListInput = z.infer<typeof MoveListSchema>;
+
+/** Move a card within its list or into another list on the same board. */
+export const MoveCardSchema = z.object({
+  /** Defaults to the card's current list (same-list reorder). */
+  targetListId: IdSchema.optional(),
+  beforeCardId: IdSchema.nullish(),
+  afterCardId: IdSchema.nullish(),
+});
+export type MoveCardInput = z.infer<typeof MoveCardSchema>;

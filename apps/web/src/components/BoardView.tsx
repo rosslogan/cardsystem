@@ -1,4 +1,23 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type CSSProperties, type FormEvent } from "react";
+import {
+  DndContext,
+  DragOverlay,
+  KeyboardSensor,
+  PointerSensor,
+  closestCorners,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+  type DragStartEvent,
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  horizontalListSortingStrategy,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import type { BoardDetailResponse, CardDto, ListWithCards } from "@cardsystem/shared";
 import {
   archiveCard,
@@ -6,14 +25,39 @@ import {
   createCard,
   createList,
   getBoard,
+  moveCard,
+  moveList,
   updateCard,
   updateList,
 } from "../lib/api";
 import { describeApiError } from "../lib/errors";
 
+type DragData =
+  | { type: "list"; listId: string }
+  | { type: "card"; cardId: string; listId: string };
+
+/** Types derived from the sortable hook so we avoid depending on internals. */
+type SortableAttributes = ReturnType<typeof useSortable>["attributes"];
+type SortableListeners = ReturnType<typeof useSortable>["listeners"];
+
+type ActiveDrag =
+  | { type: "list"; listId: string; label: string }
+  | { type: "card"; cardId: string; listId: string; label: string };
+
+interface CardMoveIntent {
+  cardId: string;
+  fromListId: string;
+  targetListId: string;
+  overCardId: string | null;
+  movingDown: boolean;
+}
+
 /**
  * Board view: horizontal columns of lists, each holding cards.
- * List/card CRUD is live; drag-and-drop reordering arrives in M1.2.
+ *
+ * Reordering uses @dnd-kit with optimistic updates; the API computes a new
+ * fractional rank for the moved row only. Drag is disabled for VIEWER role, and
+ * any failed mutation rolls the UI back to the last known-good snapshot.
  */
 export default function BoardView({
   boardId,
@@ -25,6 +69,13 @@ export default function BoardView({
   const [data, setData] = useState<BoardDetailResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [openCardId, setOpenCardId] = useState<string | null>(null);
+  const [activeDrag, setActiveDrag] = useState<ActiveDrag | null>(null);
+  const [mutating, setMutating] = useState(false);
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
 
   const reload = useCallback(async () => {
     try {
@@ -38,18 +89,117 @@ export default function BoardView({
     void reload();
   }, [reload]);
 
-  const run = useCallback(
-    async (action: () => Promise<unknown>) => {
+  /** Optimistic mutation: apply locally, call the API, roll back on failure. */
+  const mutate = useCallback(
+    async (optimistic: BoardDetailResponse, action: () => Promise<unknown>) => {
+      const previous = data;
+      setData(optimistic);
+      setMutating(true);
       setError(null);
       try {
         await action();
         await reload();
       } catch (err) {
+        setData(previous ?? null);
         setError(describeApiError(err));
+      } finally {
+        setMutating(false);
+      }
+    },
+    [data, reload],
+  );
+
+  const run = useCallback(
+    async (action: () => Promise<unknown>) => {
+      setError(null);
+      setMutating(true);
+      try {
+        await action();
+        await reload();
+      } catch (err) {
+        setError(describeApiError(err));
+      } finally {
+        setMutating(false);
       }
     },
     [reload],
   );
+
+  const canDrag = data !== null && data.board.role !== "VIEWER" && !mutating;
+
+  function onDragStart(event: DragStartEvent): void {
+    const dragData = event.active.data.current as DragData | undefined;
+    if (!dragData || !data) return;
+
+    if (dragData.type === "list") {
+      const list = data.lists.find((l) => l.id === dragData.listId);
+      if (list) setActiveDrag({ type: "list", listId: list.id, label: list.name });
+    } else {
+      const list = data.lists.find((l) => l.id === dragData.listId);
+      const card = list?.cards.find((c) => c.id === dragData.cardId);
+      if (list && card) {
+        setActiveDrag({ type: "card", cardId: card.id, listId: list.id, label: card.title });
+      }
+    }
+  }
+
+  async function onDragEnd(event: DragEndEvent): Promise<void> {
+    setActiveDrag(null);
+    const dragData = event.active.data.current as DragData | undefined;
+    const overData = event.over?.data.current as DragData | undefined;
+    if (!data || !dragData || !overData) return;
+
+    if (dragData.type === "list") {
+      if (overData.listId === dragData.listId) return;
+      const fromIndex = data.lists.findIndex((l) => l.id === dragData.listId);
+      const toIndex = data.lists.findIndex((l) => l.id === overData.listId);
+      if (fromIndex === -1 || toIndex === -1) return;
+      const movingDown = fromIndex < toIndex;
+
+      const next = applyListMove(data, dragData.listId, overData.listId, movingDown);
+      await mutate(next, () =>
+        moveList(dragData.listId, movingDown ? { afterListId: overData.listId } : { beforeListId: overData.listId }),
+      );
+      return;
+    }
+
+    // Card drag.
+    const targetListId = overData.listId;
+    if (!targetListId) return;
+    const overCardId = overData.type === "card" ? overData.cardId : null;
+
+    const originList = data.lists.find((l) => l.id === dragData.listId);
+    const originIndex = originList?.cards.findIndex((c) => c.id === dragData.cardId) ?? -1;
+    const overIndexInOrigin =
+      overCardId && originList ? originList.cards.findIndex((c) => c.id === overCardId) : -1;
+    const movingDown =
+      targetListId === dragData.listId &&
+      originIndex !== -1 &&
+      overIndexInOrigin !== -1 &&
+      originIndex < overIndexInOrigin;
+
+    if (overCardId === dragData.cardId) return;
+
+    const intent: CardMoveIntent = {
+      cardId: dragData.cardId,
+      fromListId: dragData.listId,
+      targetListId,
+      overCardId,
+      movingDown,
+    };
+
+    const next = applyCardMove(data, intent);
+    await mutate(next, () =>
+      moveCard(intent.cardId, {
+        targetListId: intent.targetListId,
+        ...(intent.overCardId === null
+          ? {}
+          : intent.movingDown
+            ? { afterCardId: intent.overCardId }
+            : { beforeCardId: intent.overCardId }),
+      }),
+    );
+  }
 
   const openCard =
     data?.lists.flatMap((list) => list.cards).find((card) => card.id === openCardId) ?? null;
@@ -65,9 +215,13 @@ export default function BoardView({
           >
             ← Back to dashboard
           </button>
-          <h2 className="mt-1 text-xl font-semibold">
-            {data ? data.board.name : "Loading board…"}
-          </h2>
+          <h2 className="mt-1 text-xl font-semibold">{data ? data.board.name : "Loading board…"}</h2>
+          {data ? (
+            <p className="text-xs text-slate-400">
+              Role: {data.board.role ?? "workspace member"}
+              {data.board.role === "VIEWER" ? " · drag-and-drop disabled (read-only)" : ""}
+            </p>
+          ) : null}
         </div>
       </div>
 
@@ -77,19 +231,41 @@ export default function BoardView({
         </p>
       ) : null}
 
-      <div className="flex items-start gap-4 overflow-x-auto pb-4">
-        {(data?.lists ?? []).map((list) => (
-          <ListColumn
-            key={list.id}
-            list={list}
-            onRename={(name) => run(() => updateList(list.id, { name }))}
-            onArchive={() => run(() => archiveList(list.id))}
-            onCreateCard={(title) => run(() => createCard(list.id, { title }))}
-            onOpenCard={setOpenCardId}
-          />
-        ))}
-        <AddListForm onCreate={(name) => run(() => createList(boardId, name))} />
-      </div>
+      <DndContext
+        sensors={sensors}
+        collisionDetection={closestCorners}
+        onDragStart={onDragStart}
+        onDragEnd={(event) => void onDragEnd(event)}
+        onDragCancel={() => setActiveDrag(null)}
+      >
+        <div className="flex items-start gap-4 overflow-x-auto pb-4">
+          <SortableContext
+            items={(data?.lists ?? []).map((list) => `list:${list.id}`)}
+            strategy={horizontalListSortingStrategy}
+          >
+            {(data?.lists ?? []).map((list) => (
+              <SortableListColumn
+                key={list.id}
+                list={list}
+                disabled={!canDrag}
+                onRename={(name) => run(() => updateList(list.id, { name }))}
+                onArchive={() => run(() => archiveList(list.id))}
+                onCreateCard={(title) => run(() => createCard(list.id, { title }))}
+                onOpenCard={setOpenCardId}
+              />
+            ))}
+          </SortableContext>
+          <AddListForm onCreate={(name) => run(() => createList(boardId, name))} />
+        </div>
+
+        <DragOverlay dropAnimation={null}>
+          {activeDrag ? (
+            <div className="rounded-lg bg-white px-3 py-2 text-sm shadow-lg ring-2 ring-slate-400">
+              {activeDrag.label}
+            </div>
+          ) : null}
+        </DragOverlay>
+      </DndContext>
 
       {openCard ? (
         <CardPanel
@@ -108,109 +284,259 @@ export default function BoardView({
   );
 }
 
-function ListColumn({
-  list,
-  onRename,
-  onArchive,
-  onCreateCard,
-  onOpenCard,
-}: {
+function applyListMove(
+  state: BoardDetailResponse,
+  listId: string,
+  overListId: string,
+  movingDown: boolean,
+): BoardDetailResponse {
+  const lists = [...state.lists];
+  const from = lists.findIndex((l) => l.id === listId);
+  if (from === -1) return state;
+  const [moved] = lists.splice(from, 1);
+  const over = lists.findIndex((l) => l.id === overListId);
+  if (over === -1) return state;
+  lists.splice(movingDown ? over + 1 : over, 0, moved);
+  return { ...state, lists };
+}
+
+function applyCardMove(state: BoardDetailResponse, intent: CardMoveIntent): BoardDetailResponse {
+  const lists = state.lists.map((l) => ({ ...l, cards: [...l.cards] }));
+  const origin = lists.find((l) => l.id === intent.fromListId);
+  const target = lists.find((l) => l.id === intent.targetListId);
+  if (!origin || !target) return state;
+
+  const fromIndex = origin.cards.findIndex((c) => c.id === intent.cardId);
+  if (fromIndex === -1) return state;
+  const [card] = origin.cards.splice(fromIndex, 1);
+
+  if (intent.overCardId === null) {
+    target.cards.push(card);
+  } else {
+    const overIndex = target.cards.findIndex((c) => c.id === intent.overCardId);
+    if (overIndex === -1) {
+      target.cards.push(card);
+    } else {
+      target.cards.splice(intent.movingDown ? overIndex + 1 : overIndex, 0, card);
+    }
+  }
+
+  return { ...state, lists };
+}
+
+function SortableListColumn(props: {
   list: ListWithCards;
+  disabled: boolean;
   onRename: (name: string) => void;
   onArchive: () => void;
   onCreateCard: (title: string) => void;
   onOpenCard: (cardId: string) => void;
 }): JSX.Element {
+  const { list, disabled } = props;
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: `list:${list.id}`,
+    data: { type: "list", listId: list.id } satisfies DragData,
+    disabled,
+  });
+
+  const style: CSSProperties = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+    opacity: isDragging ? 0.6 : 1,
+  };
+
+  return (
+    <section
+      ref={setNodeRef}
+      style={style}
+      className="flex w-72 shrink-0 flex-col gap-2 rounded-xl bg-slate-100 p-3 ring-1 ring-slate-200"
+    >
+      <ListHeader
+        list={list}
+        disabled={disabled}
+        handleAttributes={attributes}
+        handleListeners={listeners}
+        onRename={props.onRename}
+        onArchive={props.onArchive}
+      />
+
+      <SortableContext
+        items={list.cards.map((card) => `card:${card.id}`)}
+        strategy={verticalListSortingStrategy}
+      >
+        <ul className="flex min-h-8 flex-col gap-2">
+          {list.cards.map((card) => (
+            <SortableCardItem
+              key={card.id}
+              card={card}
+              listId={list.id}
+              disabled={disabled}
+              onOpen={props.onOpenCard}
+            />
+          ))}
+          {list.cards.length === 0 ? (
+            <li className="rounded-lg px-3 py-4 text-center text-xs text-slate-400 ring-1 ring-dashed ring-slate-300">
+              Drop cards here
+            </li>
+          ) : null}
+        </ul>
+      </SortableContext>
+
+      <AddCardForm disabled={disabled} onAdd={props.onCreateCard} listName={list.name} />
+    </section>
+  );
+}
+
+function ListHeader({
+  list,
+  disabled,
+  handleAttributes,
+  handleListeners,
+  onRename,
+  onArchive,
+}: {
+  list: ListWithCards;
+  disabled: boolean;
+  handleAttributes: SortableAttributes;
+  handleListeners: SortableListeners;
+  onRename: (name: string) => void;
+  onArchive: () => void;
+}): JSX.Element {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(list.name);
-  const [cardTitle, setCardTitle] = useState("");
 
   useEffect(() => {
     setDraft(list.name);
   }, [list.name]);
 
-  function submitRename(event: FormEvent<HTMLFormElement>): void {
+  function submit(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
     const trimmed = draft.trim();
     setEditing(false);
     if (trimmed && trimmed !== list.name) onRename(trimmed);
   }
 
-  function submitCard(event: FormEvent<HTMLFormElement>): void {
-    event.preventDefault();
-    const trimmed = cardTitle.trim();
-    if (!trimmed) return;
-    onCreateCard(trimmed);
-    setCardTitle("");
+  if (editing) {
+    return (
+      <form onSubmit={submit}>
+        <input
+          autoFocus
+          className={inputClass}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={() => setEditing(false)}
+          aria-label="List name"
+        />
+      </form>
+    );
   }
 
   return (
-    <section className="flex w-72 shrink-0 flex-col gap-2 rounded-xl bg-slate-100 p-3 ring-1 ring-slate-200">
-      {editing ? (
-        <form onSubmit={submitRename}>
-          <input
-            autoFocus
-            className={inputClass}
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onBlur={() => setEditing(false)}
-            aria-label="List name"
-          />
-        </form>
-      ) : (
-        <div className="flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => setEditing(true)}
-            className="truncate text-left text-sm font-semibold text-slate-700 hover:text-slate-900"
-            title="Rename list"
-          >
-            {list.name}
-          </button>
-          <button
-            type="button"
-            onClick={onArchive}
-            className="shrink-0 rounded px-1 text-xs text-slate-400 transition hover:text-red-600"
-            title="Archive list"
-            aria-label={`Archive list ${list.name}`}
-          >
-            ✕
-          </button>
-        </div>
-      )}
+    <div className="flex items-center justify-between gap-1">
+      <button
+        type="button"
+        className="shrink-0 cursor-grab rounded px-1 text-slate-400 transition hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
+        title="Drag to reorder list"
+        aria-label={`Reorder list ${list.name}`}
+        disabled={disabled}
+        {...handleAttributes}
+        {...handleListeners}
+      >
+        ⠿
+      </button>
+      <button
+        type="button"
+        onClick={() => setEditing(true)}
+        className="min-w-0 flex-1 truncate text-left text-sm font-semibold text-slate-700 hover:text-slate-900"
+        title="Rename list"
+      >
+        {list.name}
+      </button>
+      <button
+        type="button"
+        onClick={onArchive}
+        className="shrink-0 rounded px-1 text-xs text-slate-400 transition hover:text-red-600"
+        title="Archive list"
+        aria-label={`Archive list ${list.name}`}
+      >
+        ✕
+      </button>
+    </div>
+  );
+}
 
-      <ul className="flex flex-col gap-2">
-        {list.cards.map((card) => (
-          <li key={card.id}>
-            <button
-              type="button"
-              onClick={() => onOpenCard(card.id)}
-              className="w-full rounded-lg bg-white px-3 py-2 text-left text-sm shadow-sm ring-1 ring-slate-200 transition hover:ring-slate-400"
-            >
-              <span className="block truncate">{card.title}</span>
-              {card.dueDate ? (
-                <span className="mt-1 block text-xs text-slate-400">
-                  due {card.dueDate.slice(0, 10)}
-                </span>
-              ) : null}
-            </button>
-          </li>
-        ))}
-      </ul>
+function SortableCardItem({
+  card,
+  listId,
+  disabled,
+  onOpen,
+}: {
+  card: CardDto;
+  listId: string;
+  disabled: boolean;
+  onOpen: (cardId: string) => void;
+}): JSX.Element {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: `card:${card.id}`,
+    data: { type: "card", cardId: card.id, listId } satisfies DragData,
+    disabled,
+  });
 
-      <form onSubmit={submitCard} className="flex flex-col gap-2">
-        <input
-          className={inputClass}
-          placeholder="Add a card"
-          value={cardTitle}
-          onChange={(e) => setCardTitle(e.target.value)}
-          aria-label={`Add card to ${list.name}`}
-        />
-        <button type="submit" className={buttonClass}>
-          Add card
-        </button>
-      </form>
-    </section>
+  const style: CSSProperties = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+    opacity: isDragging ? 0.4 : 1,
+  };
+
+  return (
+    <li ref={setNodeRef} style={style} {...attributes}>
+      <button
+        type="button"
+        onClick={() => onOpen(card.id)}
+        {...listeners}
+        className="w-full cursor-grab rounded-lg bg-white px-3 py-2 text-left text-sm shadow-sm ring-1 ring-slate-200 transition hover:ring-slate-400 active:cursor-grabbing"
+      >
+        <span className="block break-words">{card.title}</span>
+        {card.dueDate ? (
+          <span className="mt-1 block text-xs text-slate-400">due {card.dueDate.slice(0, 10)}</span>
+        ) : null}
+      </button>
+    </li>
+  );
+}
+
+function AddCardForm({
+  disabled,
+  onAdd,
+  listName,
+}: {
+  disabled: boolean;
+  onAdd: (title: string) => void;
+  listName: string;
+}): JSX.Element {
+  const [title, setTitle] = useState("");
+
+  function submit(event: FormEvent<HTMLFormElement>): void {
+    event.preventDefault();
+    const trimmed = title.trim();
+    if (!trimmed) return;
+    onAdd(trimmed);
+    setTitle("");
+  }
+
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-2">
+      <input
+        className={inputClass}
+        placeholder="Add a card"
+        value={title}
+        onChange={(e) => setTitle(e.target.value)}
+        aria-label={`Add card to ${listName}`}
+      />
+      <button type="submit" className={buttonClass} disabled={disabled}>
+        Add card
+      </button>
+    </form>
   );
 }
 

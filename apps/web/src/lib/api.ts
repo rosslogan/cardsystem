@@ -219,6 +219,16 @@ export function archiveList(listId: string): Promise<ListResponse> {
   return requestJson(`/api/lists/${listId}`, ListResponseSchema, { method: "DELETE" });
 }
 
+export function moveList(
+  listId: string,
+  input: { beforeListId?: string | null; afterListId?: string | null },
+): Promise<ListResponse> {
+  return requestJson(`/api/lists/${listId}/move`, ListResponseSchema, {
+    method: "PATCH",
+    body: input,
+  });
+}
+
 export interface CardInput {
   title?: string;
   description?: string | null;
@@ -243,6 +253,16 @@ export function updateCard(cardId: string, input: CardInput): Promise<CardRespon
 
 export function archiveCard(cardId: string): Promise<CardResponse> {
   return requestJson(`/api/cards/${cardId}`, CardResponseSchema, { method: "DELETE" });
+}
+
+export function moveCard(
+  cardId: string,
+  input: { targetListId?: string; beforeCardId?: string | null; afterCardId?: string | null },
+): Promise<CardResponse> {
+  return requestJson(`/api/cards/${cardId}/move`, CardResponseSchema, {
+    method: "PATCH",
+    body: input,
+  });
 }
 
 export type { CardDto };

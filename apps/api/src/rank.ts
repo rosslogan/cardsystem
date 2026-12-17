@@ -54,3 +54,40 @@ export function resolveInsertNeighbours(
   const nextRank = index + 1 < siblings.length ? siblings[index + 1].rank : null;
   return { ok: true, prevRank, nextRank };
 }
+
+/**
+ * Compute rank neighbours for a *move*.
+ *
+ * `siblings` must already exclude the item being moved and be rank-ordered.
+ * Resolution: `afterId` wins when supplied, otherwise `beforeId`, otherwise the
+ * item is placed at the end. Returns `{ ok: false }` when a supplied neighbour
+ * id is not present in `siblings`.
+ */
+export function resolveMoveNeighbours(
+  siblings: Array<{ id: string; rank: string }>,
+  beforeId?: string | null,
+  afterId?: string | null,
+): NeighbourResult {
+  if (afterId) {
+    const index = siblings.findIndex((s) => s.id === afterId);
+    if (index === -1) return { ok: false };
+    return {
+      ok: true,
+      prevRank: siblings[index].rank,
+      nextRank: index + 1 < siblings.length ? siblings[index + 1].rank : null,
+    };
+  }
+
+  if (beforeId) {
+    const index = siblings.findIndex((s) => s.id === beforeId);
+    if (index === -1) return { ok: false };
+    return {
+      ok: true,
+      prevRank: index > 0 ? siblings[index - 1].rank : null,
+      nextRank: siblings[index].rank,
+    };
+  }
+
+  const last = siblings.length > 0 ? siblings[siblings.length - 1].rank : null;
+  return { ok: true, prevRank: last, nextRank: null };
+}
