@@ -1,10 +1,20 @@
 # syntax=docker/dockerfile:1
 # Build context: repository root (see docker-compose.yml).
+#
+# Debian-based images are used deliberately: Prisma's query engine for musl
+# (node:20-alpine) links against OpenSSL 1.1, which modern Alpine no longer
+# ships. node:20-slim resolves to the debian-openssl-3.0.x engine, matching the
+# engine used in local development.
 
 # ---- build stage -----------------------------------------------------------
-FROM node:20-alpine AS build
+FROM node:20-slim AS build
 WORKDIR /app
 ENV NPM_CONFIG_UPDATE_NOTIFIER=false NPM_CONFIG_FUND=false
+
+# OpenSSL is required so Prisma detects the right engine variant at build time.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends openssl ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
 
 # Manifest-first copy so the dependency layer caches well.
 COPY package.json package-lock.json* ./
@@ -23,9 +33,13 @@ RUN npm run build -w @cardsystem/shared \
  && npm run build -w @cardsystem/api
 
 # ---- runtime stage ---------------------------------------------------------
-FROM node:20-alpine AS runtime
+FROM node:20-slim AS runtime
 WORKDIR /app
 ENV NODE_ENV=production PORT=3001
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends openssl ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
 
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/package.json ./package.json

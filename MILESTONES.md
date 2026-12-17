@@ -25,7 +25,7 @@ implemented, verified, and committed.
 
 - [x] M3.0 — Socket.IO Board Rooms & Event Broadcasts
 - [x] M3.1 — Multi-User Presence, Resync & 2-Context Playwright E2E
-- [ ] M3.2 — MVP Docker Gate Run
+- [x] M3.2 — MVP Docker Gate Run
 
 ## Epic 4 — Engagement
 

@@ -44,6 +44,13 @@ services:
       STORAGE_PROVIDER: "local"
       LOCAL_STORAGE_PATH: "/app/uploads"
       CORS_ORIGIN: "http://localhost:8080"
+    # Apply migrations before serving so a fresh stack is usable immediately.
+    command:
+      - sh
+      - -c
+      - >-
+        ./node_modules/.bin/prisma migrate deploy --schema apps/api/prisma/schema.prisma
+        && node apps/api/dist/index.js
     volumes:
       - uploads-data:/app/uploads
     ports:
