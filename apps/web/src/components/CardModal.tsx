@@ -19,6 +19,7 @@ import type { MutationRunner } from "../lib/runner";
 import CardLabels from "./CardLabels";
 import CardChecklists from "./CardChecklists";
 import CardComments from "./CardComments";
+import CardAttachments from "./CardAttachments";
 import ActivityFeed from "./ActivityFeed";
 
 export type DueStatus = "overdue" | "due-soon" | null;
@@ -448,6 +449,16 @@ export default function CardModal({
           canModerate={canModerate}
           liveTick={liveTick}
           mentionCandidates={mentionCandidates}
+          onError={onError}
+          onChanged={() => void refreshActivity()}
+        />
+
+        <CardAttachments
+          cardId={card.id}
+          currentUserId={currentUserId}
+          canEdit={canEdit}
+          canModerate={canModerate}
+          liveTick={liveTick}
           onError={onError}
           onChanged={() => void refreshActivity()}
         />

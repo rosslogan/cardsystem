@@ -15,6 +15,9 @@ import {
   NotificationListResponseSchema,
   NotificationReadResponseSchema,
   MentionCandidateListResponseSchema,
+  AttachmentListResponseSchema,
+  AttachmentResponseSchema,
+  AttachmentDeleteResponseSchema,
   HealthResponseSchema,
   LabelListResponseSchema,
   LabelResponseSchema,
@@ -44,6 +47,9 @@ import {
   type NotificationListResponse,
   type NotificationReadResponse,
   type MentionCandidateListResponse,
+  type AttachmentListResponse,
+  type AttachmentResponse,
+  type AttachmentDeleteResponse,
   type DueFilter,
   type HealthResponse,
   type LabelColor,
@@ -481,6 +487,56 @@ export function markNotificationRead(notificationId: string): Promise<Notificati
 export function markAllNotificationsRead(): Promise<NotificationReadResponse> {
   return requestJson("/api/notifications/read-all", NotificationReadResponseSchema, {
     method: "POST",
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Attachments (M4.2)
+// ---------------------------------------------------------------------------
+
+export function listAttachments(cardId: string): Promise<AttachmentListResponse> {
+  return requestJson(`/api/cards/${cardId}/attachments`, AttachmentListResponseSchema);
+}
+
+/** Same-origin download link; the session cookie authorizes it. */
+export function attachmentDownloadUrl(attachmentId: string): string {
+  return `/api/attachments/${attachmentId}/download`;
+}
+
+/**
+ * Multipart upload. Uses fetch directly because the JSON helper would set a
+ * `content-type` header that breaks multipart parsing.
+ */
+export async function uploadAttachment(cardId: string, file: File): Promise<AttachmentResponse> {
+  const form = new FormData();
+  form.append("file", file);
+
+  const res = await fetch(`/api/cards/${cardId}/attachments`, {
+    method: "POST",
+    body: form,
+    credentials: "same-origin",
+  });
+
+  const text = await res.text();
+  let json: unknown = null;
+  if (text) {
+    try {
+      json = JSON.parse(text);
+    } catch {
+      json = null;
+    }
+  }
+
+  if (!res.ok) {
+    const parsed = ApiErrorSchema.safeParse(json);
+    throw new ApiError(res.status, parsed.success ? parsed.data.error : "upload_failed");
+  }
+  return AttachmentResponseSchema.parse(json);
+}
+
+export function deleteAttachment(attachmentId: string): Promise<AttachmentDeleteResponse> {
+  return requestJson(`/api/attachments/${attachmentId}`, AttachmentDeleteResponseSchema, {
+    method: "DELETE",
   });
 }
 

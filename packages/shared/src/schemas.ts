@@ -616,6 +616,8 @@ export const ACTIVITY_VERBS = [
   "comment.created",
   "comment.updated",
   "comment.deleted",
+  "attachment.created",
+  "attachment.deleted",
 ] as const;
 
 export const ActivityVerbSchema = z.enum(ACTIVITY_VERBS);
@@ -688,3 +690,41 @@ export const MentionCandidateListResponseSchema = z.object({
   candidates: z.array(MentionCandidateSchema),
 });
 export type MentionCandidateListResponse = z.infer<typeof MentionCandidateListResponseSchema>;
+
+// ---------------------------------------------------------------------------
+// Attachments (M4.2)
+// ---------------------------------------------------------------------------
+
+/** An attachment's metadata. File bytes live behind the StorageProvider. */
+export const AttachmentDtoSchema = z.object({
+  id: IdSchema,
+  cardId: IdSchema,
+  uploaderId: IdSchema,
+  uploaderName: z.string().nullable(),
+  fileName: z.string(),
+  mimeType: z.string(),
+  byteSize: z.number().int().nonnegative(),
+  checksumSha256: z.string().nullable(),
+  createdAt: TimestampSchema,
+});
+export type AttachmentDto = z.infer<typeof AttachmentDtoSchema>;
+
+/** Upload policy advertised to the client so it can pre-validate. */
+export const AttachmentPolicySchema = z.object({
+  storageProvider: z.enum(["local", "s3"]),
+  maxBytes: z.number().int().positive(),
+  allowedMimeTypes: z.array(z.string()),
+});
+export type AttachmentPolicy = z.infer<typeof AttachmentPolicySchema>;
+
+export const AttachmentListResponseSchema = z.object({
+  attachments: z.array(AttachmentDtoSchema),
+  policy: AttachmentPolicySchema,
+});
+export type AttachmentListResponse = z.infer<typeof AttachmentListResponseSchema>;
+
+export const AttachmentResponseSchema = z.object({ attachment: AttachmentDtoSchema });
+export type AttachmentResponse = z.infer<typeof AttachmentResponseSchema>;
+
+export const AttachmentDeleteResponseSchema = z.object({ ok: z.literal(true) });
+export type AttachmentDeleteResponse = z.infer<typeof AttachmentDeleteResponseSchema>;

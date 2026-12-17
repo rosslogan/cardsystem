@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  AttachmentDtoSchema,
   BoardSchema,
   CardDtoSchema,
   CommentDtoSchema,
@@ -43,6 +44,8 @@ export const SOCKET_EVENTS = {
   commentDeleted: "comment.deleted",
   activityCreated: "activity.created",
   notificationCreated: "notification.created",
+  attachmentCreated: "attachment.created",
+  attachmentDeleted: "attachment.deleted",
   labelCreated: "label.created",
   labelUpdated: "label.updated",
   labelDeleted: "label.deleted",
@@ -79,6 +82,8 @@ export const CARD_DETAIL_EVENTS = [
   SOCKET_EVENTS.commentUpdated,
   SOCKET_EVENTS.commentDeleted,
   SOCKET_EVENTS.activityCreated,
+  SOCKET_EVENTS.attachmentCreated,
+  SOCKET_EVENTS.attachmentDeleted,
 ] as const;
 
 export const boardRoomId = (boardId: string): string => `board:${boardId}`;
@@ -167,6 +172,15 @@ export const ActivityEventPayloadSchema = z.object({
 });
 export type ActivityEventPayload = z.infer<typeof ActivityEventPayloadSchema>;
 
+/** Attachments: metadata only, the bytes are never sent over the socket. */
+export const AttachmentEventPayloadSchema = z.object({
+  boardId: IdSchema,
+  cardId: IdSchema,
+  attachmentId: IdSchema,
+  attachment: AttachmentDtoSchema.nullable(),
+});
+export type AttachmentEventPayload = z.infer<typeof AttachmentEventPayloadSchema>;
+
 /** Delivered to the recipient's own sockets when a notification is created. */
 export const NotificationEventPayloadSchema = z.object({
   notification: NotificationDtoSchema,
@@ -195,6 +209,8 @@ export interface SocketEventPayloadMap {
   [SOCKET_EVENTS.commentDeleted]: CommentEventPayload;
   [SOCKET_EVENTS.activityCreated]: ActivityEventPayload;
   [SOCKET_EVENTS.notificationCreated]: NotificationEventPayload;
+  [SOCKET_EVENTS.attachmentCreated]: AttachmentEventPayload;
+  [SOCKET_EVENTS.attachmentDeleted]: AttachmentEventPayload;
   [SOCKET_EVENTS.labelCreated]: LabelEventPayload;
   [SOCKET_EVENTS.labelUpdated]: LabelEventPayload;
   [SOCKET_EVENTS.labelDeleted]: LabelEventPayload;
@@ -224,6 +240,8 @@ export const SOCKET_EVENT_PAYLOAD_SCHEMAS: Record<SocketEventName, z.ZodTypeAny>
   [SOCKET_EVENTS.commentDeleted]: CommentEventPayloadSchema,
   [SOCKET_EVENTS.activityCreated]: ActivityEventPayloadSchema,
   [SOCKET_EVENTS.notificationCreated]: NotificationEventPayloadSchema,
+  [SOCKET_EVENTS.attachmentCreated]: AttachmentEventPayloadSchema,
+  [SOCKET_EVENTS.attachmentDeleted]: AttachmentEventPayloadSchema,
   [SOCKET_EVENTS.labelCreated]: LabelEventPayloadSchema,
   [SOCKET_EVENTS.labelUpdated]: LabelEventPayloadSchema,
   [SOCKET_EVENTS.labelDeleted]: LabelEventPayloadSchema,

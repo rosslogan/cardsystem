@@ -39,3 +39,6 @@ npm-debug.log*
 coverage/
 playwright-report/
 test-results/
+
+# Local storage used by API tests
+.test-uploads/

@@ -295,12 +295,13 @@ model Attachment {
   byteSize        Int
   storageProvider String   @default("local")
   storageKey      String
+  checksumSha256  String?
   createdAt       DateTime @default(now())
 
   card     Card @relation(fields: [cardId], references: [id], onDelete: Cascade)
   uploader User @relation(fields: [uploaderId], references: [id], onDelete: Cascade)
 
-  @@index([cardId])
+  @@index([cardId, createdAt])
 }
 
 /// In-app notification (mentions). Holds structural ids only - no comment text,

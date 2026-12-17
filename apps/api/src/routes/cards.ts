@@ -19,18 +19,21 @@ import { createCardChecklistsRouter } from "./checklists";
 import { createCardLabelsRouter } from "./labels";
 import { createCardCommentsRouter } from "./comments";
 import { createCardActivityRouter } from "./activity";
+import { createCardAttachmentsRouter } from "./attachments";
+import type { StorageProvider } from "../storage";
 import { recordActivity } from "../activity";
 import { notifyNewMentions } from "../notifications";
 
-export function createCardsRouter(config: AppConfig): Router {
+export function createCardsRouter(config: AppConfig, storage: StorageProvider): Router {
   const router = Router();
   router.use(requireAuth(config));
 
-  // Card sub-resources (labels, checklists, comments, activity).
+  // Card sub-resources (labels, checklists, comments, activity, attachments).
   router.use("/:cardId/labels", createCardLabelsRouter(config));
   router.use("/:cardId/checklists", createCardChecklistsRouter(config));
   router.use("/:cardId/comments", createCardCommentsRouter(config));
   router.use("/:cardId/activity", createCardActivityRouter(config));
+  router.use("/:cardId/attachments", createCardAttachmentsRouter(config, storage));
 
   // Card detail, including current assignees. Archived cards remain readable so
   // they can be inspected and restored.

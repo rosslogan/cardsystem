@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { config as dotenvConfig } from "dotenv";
 import { z } from "zod";
+import { DEFAULT_ALLOWED_MIME_TYPES } from "./storage";
 
 /**
  * Load `.env` files from the workspace.
@@ -42,6 +43,20 @@ const EnvSchema = z.object({
     .transform((v) => v === "true"),
   STORAGE_PROVIDER: z.enum(["local", "s3"]).default("local"),
   LOCAL_STORAGE_PATH: z.string().default("/app/uploads"),
+  /** Maximum accepted attachment size in bytes (default 10 MiB). */
+  MAX_UPLOAD_BYTES: z.coerce.number().int().positive().default(10 * 1024 * 1024),
+  /** Comma-separated MIME allow-list for attachments. */
+  ALLOWED_UPLOAD_MIME_TYPES: z
+    .string()
+    .optional()
+    .transform((value) =>
+      value === undefined || value.trim().length === 0
+        ? DEFAULT_ALLOWED_MIME_TYPES
+        : value
+            .split(",")
+            .map((entry) => entry.trim())
+            .filter((entry) => entry.length > 0),
+    ),
   // Comma-separated list of allowed browser origins.
   CORS_ORIGIN: z.string().default("http://localhost:5173"),
 });

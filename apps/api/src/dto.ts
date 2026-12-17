@@ -1,5 +1,6 @@
 import type {
   ActivityLog,
+  Attachment,
   Board,
   BoardMember,
   Card,
@@ -18,6 +19,7 @@ import type {
 import { Prisma } from "@prisma/client";
 import type {
   ActivityItemDto,
+  AttachmentDto,
   Board as BoardDto,
   BoardMember as BoardMemberDto,
   CardAssigneeDto,
@@ -221,7 +223,6 @@ export function toActivityDto(row: ActivityWithActor): ActivityItemDto {
 }
 
 export type NotificationWithActor = Notification & { actor: { name: string | null } | null };
-
 export const notificationInclude = {
   actor: { select: { name: true } },
 } as const satisfies Prisma.NotificationInclude;
@@ -236,6 +237,26 @@ export function toNotificationDto(row: NotificationWithActor): NotificationDto {
     cardId: row.cardId,
     commentId: row.commentId,
     readAt: isoOrNull(row.readAt),
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+export type AttachmentWithUploader = Attachment & { uploader: { name: string | null } };
+
+export const attachmentInclude = {
+  uploader: { select: { name: true } },
+} as const satisfies Prisma.AttachmentInclude;
+
+export function toAttachmentDto(row: AttachmentWithUploader): AttachmentDto {
+  return {
+    id: row.id,
+    cardId: row.cardId,
+    uploaderId: row.uploaderId,
+    uploaderName: row.uploader.name,
+    fileName: row.fileName,
+    mimeType: row.mimeType,
+    byteSize: row.byteSize,
+    checksumSha256: row.checksumSha256,
     createdAt: row.createdAt.toISOString(),
   };
 }

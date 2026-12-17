@@ -9,8 +9,8 @@ import type {
   Workspace,
   WorkspaceMember,
 } from "@prisma/client";
-import type { CardWithRelations, CommentWithAuthor } from "./dto";
-import { cardInclude, commentInclude } from "./dto";
+import type { AttachmentWithUploader, CardWithRelations, CommentWithAuthor } from "./dto";
+import { attachmentInclude, cardInclude, commentInclude } from "./dto";
 import type { Request } from "express";
 import { AUDIT_ACTIONS, writeAudit } from "./audit";
 import { prisma } from "./db";
@@ -344,6 +344,47 @@ export async function getCommentAccess(
   return {
     status: "ok",
     comment,
+    card: cardAccess.card,
+    list: cardAccess.list,
+    board: cardAccess.board,
+    workspaceMembership: cardAccess.workspaceMembership,
+    boardMembership: cardAccess.boardMembership,
+    effectiveBoardRole: cardAccess.effectiveBoardRole,
+  };
+}
+
+export type AttachmentAccess =
+  | { status: "not_found" }
+  | { status: "forbidden" }
+  | {
+      status: "ok";
+      attachment: AttachmentWithUploader;
+      card: CardWithRelations;
+      list: List;
+      board: Board;
+      workspaceMembership: WorkspaceMember | null;
+      boardMembership: BoardMember | null;
+      effectiveBoardRole: Role | null;
+    };
+
+/** Resolve an attachment -> card -> board -> access chain for the caller. */
+export async function getAttachmentAccess(
+  userId: string,
+  attachmentId: string,
+): Promise<AttachmentAccess> {
+  const attachment = await prisma.attachment.findUnique({
+    where: { id: attachmentId },
+    include: attachmentInclude,
+  });
+  if (!attachment) return { status: "not_found" };
+
+  const cardAccess = await getCardAccess(userId, attachment.cardId);
+  if (cardAccess.status === "forbidden") return { status: "forbidden" };
+  if (cardAccess.status === "not_found") return { status: "not_found" };
+
+  return {
+    status: "ok",
+    attachment,
     card: cardAccess.card,
     list: cardAccess.list,
     board: cardAccess.board,

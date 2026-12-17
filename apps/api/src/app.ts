@@ -12,6 +12,8 @@ import { createListsRouter } from "./routes/lists";
 import { createCardsRouter } from "./routes/cards";
 import { createCommentsRouter } from "./routes/comments";
 import { createNotificationsRouter } from "./routes/notifications";
+import { createAttachmentsRouter } from "./routes/attachments";
+import { createStorageProvider } from "./storage";
 import { createLabelsRouter } from "./routes/labels";
 import { createChecklistsRouter, createChecklistItemsRouter } from "./routes/checklists";
 
@@ -23,6 +25,9 @@ import { createChecklistsRouter, createChecklistItemsRouter } from "./routes/che
  */
 export function createApp(config: AppConfig): Express {
   const app = express();
+
+  // Attachment storage backend (local disk by default).
+  const storage = createStorageProvider(config);
 
   app.disable("x-powered-by");
   app.set("trust proxy", true);
@@ -65,7 +70,8 @@ export function createApp(config: AppConfig): Express {
   app.use("/api/workspaces", createWorkspacesRouter(config));
   app.use("/api/boards", createBoardsRouter(config));
   app.use("/api/lists", createListsRouter(config));
-  app.use("/api/cards", createCardsRouter(config));
+  app.use("/api/cards", createCardsRouter(config, storage));
+  app.use("/api/attachments", createAttachmentsRouter(config, storage));
   app.use("/api/comments", createCommentsRouter(config));
   app.use("/api/notifications", createNotificationsRouter(config));
   app.use("/api/labels", createLabelsRouter(config));
