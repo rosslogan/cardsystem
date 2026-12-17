@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import type { ActivityItemDto, BoardMember, CardDto, LabelDto } from "@cardsystem/shared";
+import type {
+  ActivityItemDto,
+  BoardMember,
+  CardDto,
+  LabelDto,
+  MentionCandidate,
+} from "@cardsystem/shared";
 import {
   addCardAssignee,
   listCardActivity,
+  listMentionCandidates,
   removeCardAssignee,
   updateCard,
   type CardInput,
@@ -77,6 +84,22 @@ export default function CardModal({
   const [busy, setBusy] = useState(false);
   const [rowError, setRowError] = useState<string | null>(null);
   const [activity, setActivity] = useState<ActivityItemDto[]>([]);
+  const [mentionCandidates, setMentionCandidates] = useState<MentionCandidate[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await listMentionCandidates(boardId);
+        if (!cancelled) setMentionCandidates(res.candidates);
+      } catch {
+        // Mention suggestions are a convenience; failure is non-fatal.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [boardId]);
 
   const refreshActivity = useCallback(async () => {
     try {
@@ -424,6 +447,7 @@ export default function CardModal({
           canEdit={canEdit}
           canModerate={canModerate}
           liveTick={liveTick}
+          mentionCandidates={mentionCandidates}
           onError={onError}
           onChanged={() => void refreshActivity()}
         />

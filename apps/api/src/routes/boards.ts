@@ -22,6 +22,7 @@ import { rankBetween, resolveInsertNeighbours, sortByRank } from "../rank";
 import { matchesFilter, resolveFilter, scopeOnlyFilter } from "../filter";
 import { createBoardLabelsRouter } from "./labels";
 import { createBoardActivityRouter } from "./activity";
+import { createBoardMentionsRouter } from "./mentions";
 import { emitToBoard, kickUserFromBoard } from "../realtime";
 import { recordActivity } from "../activity";
 import { requireAuth } from "../auth/middleware";
@@ -30,9 +31,10 @@ export function createBoardsRouter(config: AppConfig): Router {
   const router = Router();
   router.use(requireAuth(config));
 
-  // Board-scoped labels and activity stream.
+  // Board-scoped labels, activity stream and mention candidates.
   router.use("/:boardId/labels", createBoardLabelsRouter(config));
   router.use("/:boardId/activity", createBoardActivityRouter(config));
+  router.use("/:boardId/mentions", createBoardMentionsRouter(config));
 
   // Create a board inside an accessible workspace. The creator becomes board ADMIN.
   // Boards start empty (no starter lists) so the MVP stays deterministic.

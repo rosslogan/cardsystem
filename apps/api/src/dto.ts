@@ -10,6 +10,7 @@ import type {
   Comment,
   Label,
   List,
+  Notification,
   User,
   Workspace,
   WorkspaceMember,
@@ -26,6 +27,7 @@ import type {
   CommentDto,
   LabelDto,
   ListDto,
+  NotificationDto,
   Workspace as WorkspaceDto,
   WorkspaceMember as WorkspaceMemberDto,
 } from "@cardsystem/shared";
@@ -214,6 +216,26 @@ export function toActivityDto(row: ActivityWithActor): ActivityItemDto {
     payload,
     actorId: row.actorId,
     actorName: row.actor?.name ?? null,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+export type NotificationWithActor = Notification & { actor: { name: string | null } | null };
+
+export const notificationInclude = {
+  actor: { select: { name: true } },
+} as const satisfies Prisma.NotificationInclude;
+
+export function toNotificationDto(row: NotificationWithActor): NotificationDto {
+  return {
+    id: row.id,
+    kind: row.kind as NotificationDto["kind"],
+    actorId: row.actorId,
+    actorName: row.actor?.name ?? null,
+    boardId: row.boardId,
+    cardId: row.cardId,
+    commentId: row.commentId,
+    readAt: isoOrNull(row.readAt),
     createdAt: row.createdAt.toISOString(),
   };
 }

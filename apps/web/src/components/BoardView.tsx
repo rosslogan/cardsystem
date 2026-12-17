@@ -77,10 +77,14 @@ interface CardMoveIntent {
 export default function BoardView({
   boardId,
   currentUserId,
+  initialCardId = null,
+  onInitialCardConsumed,
   onBack,
 }: {
   boardId: string;
   currentUserId: string;
+  initialCardId?: string | null;
+  onInitialCardConsumed?: () => void;
   onBack: () => void;
 }): JSX.Element {
   const [data, setData] = useState<BoardDetailResponse | null>(null);
@@ -341,6 +345,15 @@ export default function BoardView({
 
   const openCard =
     data?.lists.flatMap((list) => list.cards).find((card) => card.id === openCardId) ?? null;
+
+  // Deep link from a notification: open the requested card once it is loaded.
+  useEffect(() => {
+    if (!initialCardId || !data) return;
+    const present = data.lists.some((list) => list.cards.some((card) => card.id === initialCardId));
+    if (!present) return;
+    setOpenCardId(initialCardId);
+    onInitialCardConsumed?.();
+  }, [initialCardId, data, onInitialCardConsumed]);
 
   return (
     <div className="flex flex-col gap-4">

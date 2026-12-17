@@ -20,6 +20,7 @@ import { createCardLabelsRouter } from "./labels";
 import { createCardCommentsRouter } from "./comments";
 import { createCardActivityRouter } from "./activity";
 import { recordActivity } from "../activity";
+import { notifyNewMentions } from "../notifications";
 
 export function createCardsRouter(config: AppConfig): Router {
   const router = Router();
@@ -152,6 +153,18 @@ export function createCardsRouter(config: AppConfig): Router {
       emitToBoard(access.board.id, SOCKET_EVENTS.activityCreated, {
         boardId: access.board.id,
         activity,
+      });
+    }
+
+    // Notify only members whose handle was newly added to the description.
+    if (parsed.data.description !== undefined) {
+      await notifyNewMentions({
+        boardId: access.board.id,
+        cardId,
+        actorId: userId,
+        previousText: access.card.description,
+        nextText: updated.description,
+        ipAddress: req.ip ?? null,
       });
     }
 

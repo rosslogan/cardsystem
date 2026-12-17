@@ -30,7 +30,7 @@ implemented, verified, and committed.
 ## Epic 4 — Engagement
 
 - [x] M4.0 — Activity Streams & Comments
-- [ ] M4.1 — User Mentions & Notifications
+- [x] M4.1 — User Mentions & Notifications
 - [ ] M4.2 — File Attachments via StorageProvider Abstraction
 
 ## Epic 5 — Planning Views

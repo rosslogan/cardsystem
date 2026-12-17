@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import type { CommentDto } from "@cardsystem/shared";
+import type { CommentDto, MentionCandidate } from "@cardsystem/shared";
 import { createComment, deleteComment, listComments, updateComment } from "../lib/api";
 import { describeApiError } from "../lib/errors";
 
@@ -13,6 +13,7 @@ export default function CardComments({
   canEdit,
   canModerate,
   liveTick,
+  mentionCandidates = [],
   onError,
   onChanged,
 }: {
@@ -21,11 +22,13 @@ export default function CardComments({
   canEdit: boolean;
   canModerate: boolean;
   liveTick: number;
+  mentionCandidates?: MentionCandidate[];
   onError: (message: string) => void;
   onChanged: () => void;
 }): JSX.Element {
   const [comments, setComments] = useState<CommentDto[]>([]);
   const [draft, setDraft] = useState("");
+  const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState("");
@@ -63,7 +66,26 @@ export default function CardComments({
     void perform(async () => {
       await createComment(cardId, body);
       setDraft("");
+      setMentionQuery(null);
     });
+  }
+
+  function onDraftChange(value: string): void {
+    setDraft(value);
+    const match = /(?:^|\s)@([a-z0-9._-]*)$/i.exec(value);
+    setMentionQuery(match ? match[1].toLowerCase() : null);
+  }
+
+  const mentionSuggestions =
+    mentionQuery === null
+      ? []
+      : mentionCandidates
+          .filter((candidate) => candidate.handle.startsWith(mentionQuery))
+          .slice(0, 6);
+
+  function insertMention(handle: string): void {
+    setDraft((previous) => previous.replace(/@([a-z0-9._-]*)$/i, `@${handle} `));
+    setMentionQuery(null);
   }
 
   function submitEdit(event: FormEvent<HTMLFormElement>, commentId: string): void {
@@ -158,12 +180,32 @@ export default function CardComments({
 
       {canEdit ? (
         <form className="flex flex-col gap-2" onSubmit={submitNew}>
+          {mentionSuggestions.length > 0 ? (
+            <ul
+              data-testid="mention-suggestions"
+              className="flex flex-wrap gap-1 rounded-lg bg-slate-50 p-2 ring-1 ring-slate-200"
+            >
+              {mentionSuggestions.map((candidate) => (
+                <li key={candidate.userId}>
+                  <button
+                    type="button"
+                    data-testid="mention-suggestion"
+                    onClick={() => insertMention(candidate.handle)}
+                    className="rounded-full bg-white px-2 py-0.5 text-xs text-slate-600 ring-1 ring-slate-200 transition hover:bg-slate-100"
+                  >
+                    @{candidate.handle}
+                    {candidate.name ? <span className="text-slate-400"> · {candidate.name}</span> : null}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
           <textarea
             data-testid="comment-input"
             className={`${inputClass} min-h-16`}
-            placeholder="Write a comment"
+            placeholder="Write a comment (use @ to mention)"
             value={draft}
-            onChange={(event) => setDraft(event.target.value)}
+            onChange={(event) => onDraftChange(event.target.value)}
             aria-label="New comment"
           />
           <button type="submit" data-testid="comment-submit" className={buttonClass} disabled={busy}>

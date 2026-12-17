@@ -18,6 +18,7 @@ import { rankBetween, resolveInsertNeighbours, resolveMoveNeighbours, sortByRank
 import { requireAuth } from "../auth/middleware";
 import { emitToBoard } from "../realtime";
 import { recordActivity } from "../activity";
+import { notifyMentionsInText } from "../notifications";
 
 export function createListsRouter(config: AppConfig): Router {
   const router = Router();
@@ -295,6 +296,15 @@ export function createListsRouter(config: AppConfig): Router {
         activity: cardActivity,
       });
     }
+
+    // Mentions in a new card description notify after the card has committed.
+    await notifyMentionsInText({
+      boardId: access.board.id,
+      cardId: card.id,
+      actorId: userId,
+      text: parsed.data.description ?? null,
+      ipAddress: req.ip ?? null,
+    });
 
     const body: CardResponse = { card: toCardDto(card) };
     res.status(201).json(body);

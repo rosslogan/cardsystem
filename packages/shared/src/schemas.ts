@@ -639,3 +639,52 @@ export type ActivityItemDto = z.infer<typeof ActivityItemDtoSchema>;
 
 export const ActivityListResponseSchema = z.object({ activity: z.array(ActivityItemDtoSchema) });
 export type ActivityListResponse = z.infer<typeof ActivityListResponseSchema>;
+
+// ---------------------------------------------------------------------------
+// Mentions & notifications (M4.1)
+// ---------------------------------------------------------------------------
+
+export const NotificationKindSchema = z.enum(["MENTION"]);
+export type NotificationKind = z.infer<typeof NotificationKindSchema>;
+
+/**
+ * An in-app notification. Structural ids plus the actor's display name only -
+ * no comment text, card titles or email addresses are stored or returned.
+ */
+export const NotificationDtoSchema = z.object({
+  id: IdSchema,
+  kind: NotificationKindSchema,
+  actorId: IdSchema.nullable(),
+  actorName: z.string().nullable(),
+  boardId: IdSchema.nullable(),
+  cardId: IdSchema.nullable(),
+  commentId: IdSchema.nullable(),
+  readAt: TimestampSchema.nullable(),
+  createdAt: TimestampSchema,
+});
+export type NotificationDto = z.infer<typeof NotificationDtoSchema>;
+
+export const NotificationListResponseSchema = z.object({
+  notifications: z.array(NotificationDtoSchema),
+  unreadCount: z.number().int().nonnegative(),
+});
+export type NotificationListResponse = z.infer<typeof NotificationListResponseSchema>;
+
+export const NotificationReadResponseSchema = z.object({
+  ok: z.literal(true),
+  unreadCount: z.number().int().nonnegative(),
+});
+export type NotificationReadResponse = z.infer<typeof NotificationReadResponseSchema>;
+
+/** A board member a user can mention, with the handle to type after `@`. */
+export const MentionCandidateSchema = z.object({
+  userId: IdSchema,
+  name: z.string().nullable(),
+  handle: z.string().min(1),
+});
+export type MentionCandidate = z.infer<typeof MentionCandidateSchema>;
+
+export const MentionCandidateListResponseSchema = z.object({
+  candidates: z.array(MentionCandidateSchema),
+});
+export type MentionCandidateListResponse = z.infer<typeof MentionCandidateListResponseSchema>;

@@ -11,6 +11,7 @@ import { createBoardsRouter } from "./routes/boards";
 import { createListsRouter } from "./routes/lists";
 import { createCardsRouter } from "./routes/cards";
 import { createCommentsRouter } from "./routes/comments";
+import { createNotificationsRouter } from "./routes/notifications";
 import { createLabelsRouter } from "./routes/labels";
 import { createChecklistsRouter, createChecklistItemsRouter } from "./routes/checklists";
 
@@ -66,6 +67,7 @@ export function createApp(config: AppConfig): Express {
   app.use("/api/lists", createListsRouter(config));
   app.use("/api/cards", createCardsRouter(config));
   app.use("/api/comments", createCommentsRouter(config));
+  app.use("/api/notifications", createNotificationsRouter(config));
   app.use("/api/labels", createLabelsRouter(config));
   app.use("/api/checklists", createChecklistsRouter(config));
   app.use("/api/checklist-items", createChecklistItemsRouter(config));

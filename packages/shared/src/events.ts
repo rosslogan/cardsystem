@@ -7,6 +7,7 @@ import {
   IdSchema,
   LabelDtoSchema,
   ListDtoSchema,
+  NotificationDtoSchema,
 } from "./schemas";
 
 /**
@@ -41,6 +42,7 @@ export const SOCKET_EVENTS = {
   commentUpdated: "comment.updated",
   commentDeleted: "comment.deleted",
   activityCreated: "activity.created",
+  notificationCreated: "notification.created",
   labelCreated: "label.created",
   labelUpdated: "label.updated",
   labelDeleted: "label.deleted",
@@ -165,6 +167,13 @@ export const ActivityEventPayloadSchema = z.object({
 });
 export type ActivityEventPayload = z.infer<typeof ActivityEventPayloadSchema>;
 
+/** Delivered to the recipient's own sockets when a notification is created. */
+export const NotificationEventPayloadSchema = z.object({
+  notification: NotificationDtoSchema,
+  unreadCount: z.number().int().nonnegative(),
+});
+export type NotificationEventPayload = z.infer<typeof NotificationEventPayloadSchema>;
+
 /** Payload type for each broadcast event name. */
 export interface SocketEventPayloadMap {
   [SOCKET_EVENTS.boardUpdated]: BoardUpdatedPayload;
@@ -185,6 +194,7 @@ export interface SocketEventPayloadMap {
   [SOCKET_EVENTS.commentUpdated]: CommentEventPayload;
   [SOCKET_EVENTS.commentDeleted]: CommentEventPayload;
   [SOCKET_EVENTS.activityCreated]: ActivityEventPayload;
+  [SOCKET_EVENTS.notificationCreated]: NotificationEventPayload;
   [SOCKET_EVENTS.labelCreated]: LabelEventPayload;
   [SOCKET_EVENTS.labelUpdated]: LabelEventPayload;
   [SOCKET_EVENTS.labelDeleted]: LabelEventPayload;
@@ -213,6 +223,7 @@ export const SOCKET_EVENT_PAYLOAD_SCHEMAS: Record<SocketEventName, z.ZodTypeAny>
   [SOCKET_EVENTS.commentUpdated]: CommentEventPayloadSchema,
   [SOCKET_EVENTS.commentDeleted]: CommentEventPayloadSchema,
   [SOCKET_EVENTS.activityCreated]: ActivityEventPayloadSchema,
+  [SOCKET_EVENTS.notificationCreated]: NotificationEventPayloadSchema,
   [SOCKET_EVENTS.labelCreated]: LabelEventPayloadSchema,
   [SOCKET_EVENTS.labelUpdated]: LabelEventPayloadSchema,
   [SOCKET_EVENTS.labelDeleted]: LabelEventPayloadSchema,
@@ -220,3 +231,6 @@ export const SOCKET_EVENT_PAYLOAD_SCHEMAS: Record<SocketEventName, z.ZodTypeAny>
 
 /** Broadcast event names (everything except join/leave and the error event). */
 export type BoardBroadcastEventName = keyof SocketEventPayloadMap;
+
+/** Any event with a typed payload, including user-targeted events. */
+export type SocketPayloadEventName = keyof SocketEventPayloadMap;

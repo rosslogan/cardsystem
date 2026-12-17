@@ -11,6 +11,7 @@ import {
   type PresenceViewer,
   type SocketErrorPayload,
   type SocketEventPayloadMap,
+  type SocketPayloadEventName,
 } from "@cardsystem/shared";
 import type { AppConfig } from "./config";
 import { getBoardAccess } from "./access";
@@ -290,6 +291,23 @@ export function emitToBoard<E extends BoardBroadcastEventName>(
 ): void {
   if (!io) return;
   io.to(boardRoom(boardId)).emit(event, payload);
+}
+
+/**
+ * Deliver an event to every socket of one user (e.g. a mention notification).
+ * Used for user-targeted events that must not be broadcast to a board room.
+ */
+export function emitToUser<E extends SocketPayloadEventName>(
+  userId: string,
+  event: E,
+  payload: SocketEventPayloadMap[E],
+): void {
+  if (!io) return;
+  const socketIds = socketsByUser.get(userId);
+  if (!socketIds) return;
+  for (const socketId of socketIds) {
+    io.sockets.sockets.get(socketId)?.emit(event, payload);
+  }
 }
 
 /**

@@ -14,12 +14,25 @@ import { describeApiError } from "../lib/errors";
 import { formatDateTime } from "../lib/format";
 import BoardView from "./BoardView";
 
-export default function Dashboard({ auth }: { auth: UseAuthResult }): JSX.Element {
+export default function Dashboard({
+  auth,
+  openBoardId,
+  openCardId,
+  onOpenBoard,
+  onCloseBoard,
+  onCardOpened,
+}: {
+  auth: UseAuthResult;
+  openBoardId: string | null;
+  openCardId: string | null;
+  onOpenBoard: (boardId: string) => void;
+  onCloseBoard: () => void;
+  onCardOpened: () => void;
+}): JSX.Element {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<WorkspaceDetailResponse | null>(null);
   const [boards, setBoards] = useState<Board[]>([]);
-  const [openBoardId, setOpenBoardId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const reloadWorkspaces = useCallback(async () => {
@@ -73,7 +86,9 @@ export default function Dashboard({ auth }: { auth: UseAuthResult }): JSX.Elemen
       <BoardView
         boardId={openBoardId}
         currentUserId={auth.user?.id ?? ""}
-        onBack={() => setOpenBoardId(null)}
+        initialCardId={openCardId}
+        onInitialCardConsumed={onCardOpened}
+        onBack={onCloseBoard}
       />
     );
   }
@@ -161,7 +176,7 @@ export default function Dashboard({ auth }: { auth: UseAuthResult }): JSX.Elemen
               setError(describeApiError(err));
             }
           }}
-          onOpenBoard={setOpenBoardId}
+          onOpenBoard={onOpenBoard}
         />
       ) : (
         <p className="text-sm text-slate-400">Select a workspace to view its members and boards.</p>

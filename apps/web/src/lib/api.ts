@@ -12,6 +12,9 @@ import {
   CommentListResponseSchema,
   CommentResponseSchema,
   ActivityListResponseSchema,
+  NotificationListResponseSchema,
+  NotificationReadResponseSchema,
+  MentionCandidateListResponseSchema,
   HealthResponseSchema,
   LabelListResponseSchema,
   LabelResponseSchema,
@@ -38,6 +41,9 @@ import {
   type CommentListResponse,
   type CommentResponse,
   type ActivityListResponse,
+  type NotificationListResponse,
+  type NotificationReadResponse,
+  type MentionCandidateListResponse,
   type DueFilter,
   type HealthResponse,
   type LabelColor,
@@ -446,6 +452,36 @@ export function listCardActivity(cardId: string): Promise<ActivityListResponse> 
 
 export function listBoardActivity(boardId: string): Promise<ActivityListResponse> {
   return requestJson(`/api/boards/${boardId}/activity`, ActivityListResponseSchema);
+}
+
+// ---------------------------------------------------------------------------
+// Mentions & notifications (M4.1)
+// ---------------------------------------------------------------------------
+
+export function listMentionCandidates(boardId: string): Promise<MentionCandidateListResponse> {
+  return requestJson(`/api/boards/${boardId}/mentions`, MentionCandidateListResponseSchema);
+}
+
+export function listNotifications(
+  options: { unreadOnly?: boolean; limit?: number } = {},
+): Promise<NotificationListResponse> {
+  const params = new URLSearchParams();
+  if (options.unreadOnly) params.set("unreadOnly", "true");
+  if (options.limit) params.set("limit", String(options.limit));
+  const query = params.toString();
+  return requestJson(`/api/notifications${query ? `?${query}` : ""}`, NotificationListResponseSchema);
+}
+
+export function markNotificationRead(notificationId: string): Promise<NotificationReadResponse> {
+  return requestJson(`/api/notifications/${notificationId}/read`, NotificationReadResponseSchema, {
+    method: "PATCH",
+  });
+}
+
+export function markAllNotificationsRead(): Promise<NotificationReadResponse> {
+  return requestJson("/api/notifications/read-all", NotificationReadResponseSchema, {
+    method: "POST",
+  });
 }
 
 export type { ChecklistItemDto };

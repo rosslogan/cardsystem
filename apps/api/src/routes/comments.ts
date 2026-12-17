@@ -19,6 +19,7 @@ import {
 import { prisma } from "../db";
 import { commentInclude, toCommentDto } from "../dto";
 import { recordActivity } from "../activity";
+import { notifyMentionsInText, notifyNewMentions } from "../notifications";
 import { sendError, sendValidationError } from "../http";
 import { emitToBoard } from "../realtime";
 import { requireAuth } from "../auth/middleware";
@@ -113,6 +114,17 @@ export function createCardCommentsRouter(config: AppConfig): Router {
       });
     }
 
+    // Mention notifications are created after the comment (and its activity)
+    // have committed.
+    await notifyMentionsInText({
+      boardId: access.board.id,
+      cardId,
+      commentId: comment.id,
+      actorId: userId,
+      text: parsed.data.body,
+      ipAddress: req.ip ?? null,
+    });
+
     const body: CommentResponse = { comment: dto };
     res.status(201).json(body);
   });
@@ -192,6 +204,17 @@ export function createCommentsRouter(config: AppConfig): Router {
         activity,
       });
     }
+
+    // Only newly added mentions notify, so edits do not re-alert.
+    await notifyNewMentions({
+      boardId: access.board.id,
+      cardId: access.comment.cardId,
+      commentId,
+      actorId: userId,
+      previousText: access.comment.body,
+      nextText: parsed.data.body,
+      ipAddress: req.ip ?? null,
+    });
 
     const body: CommentResponse = { comment: dto };
     res.status(200).json(body);

@@ -1,29 +1,52 @@
+import { useState } from "react";
 import AuthScreen from "./components/AuthScreen";
 import Dashboard from "./components/Dashboard";
+import NotificationBell from "./components/NotificationBell";
 import { useAuth } from "./hooks/useAuth";
 
 export default function App(): JSX.Element {
   const auth = useAuth();
+  const [openBoardId, setOpenBoardId] = useState<string | null>(null);
+  const [openCardId, setOpenCardId] = useState<string | null>(null);
+
+  /** Deep-link target from the notification inbox. */
+  function navigateTo(boardId: string, cardId: string | null): void {
+    setOpenCardId(cardId);
+    setOpenBoardId(boardId);
+  }
 
   return (
     <main className="mx-auto flex min-h-full max-w-5xl flex-col gap-8 p-8">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight">CardSystem</h1>
-        <p className="text-sm text-slate-500">
-          HIPAA-conscious project management. Local-only assets, zero-PHI logs.
-        </p>
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">CardSystem</h1>
+          <p className="text-sm text-slate-500">
+            HIPAA-conscious project management. Local-only assets, zero-PHI logs.
+          </p>
+        </div>
+        {auth.status === "authed" ? <NotificationBell onNavigate={navigateTo} /> : null}
       </header>
 
       {auth.status === "loading" ? (
         <p className="text-sm text-slate-400">Loading session…</p>
       ) : auth.status === "authed" ? (
-        <Dashboard auth={auth} />
+        <Dashboard
+          auth={auth}
+          openBoardId={openBoardId}
+          openCardId={openCardId}
+          onOpenBoard={setOpenBoardId}
+          onCloseBoard={() => {
+            setOpenBoardId(null);
+            setOpenCardId(null);
+          }}
+          onCardOpened={() => setOpenCardId(null)}
+        />
       ) : (
         <AuthScreen auth={auth} />
       )}
 
       <footer className="mt-auto text-xs text-slate-400">
-        Milestone M1.1 — lists &amp; cards with fractional indexing.
+        Milestone M4.1 — mentions and in-app notifications.
       </footer>
     </main>
   );

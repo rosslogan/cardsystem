@@ -43,6 +43,8 @@ model User {
   activities           ActivityLog[] @relation("ActivityActor")
   auditLogs            AuditLog[]    @relation("AuditActor")
   attachments          Attachment[]
+  notifications        Notification[] @relation("NotificationRecipient")
+  notificationsCaused  Notification[] @relation("NotificationActor")
 
   @@index([authProvider])
 }
@@ -118,6 +120,7 @@ model Board {
   lists      List[]
   labels     Label[]
   activities ActivityLog[]
+  notifications Notification[]
 
   @@index([workspaceId])
 }
@@ -175,6 +178,7 @@ model Card {
   assignees   CardAssignee[]
   comments    Comment[]
   attachments Attachment[]
+  notifications Notification[]
 
   @@index([listId, archivedAt])
   @@index([listId, rank])
@@ -261,6 +265,7 @@ model Comment {
 
   card   Card @relation(fields: [cardId], references: [id], onDelete: Cascade)
   author User @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  notifications Notification[]
 
   @@index([cardId, createdAt])
 }
@@ -296,4 +301,27 @@ model Attachment {
   uploader User @relation(fields: [uploaderId], references: [id], onDelete: Cascade)
 
   @@index([cardId])
+}
+
+/// In-app notification (mentions). Holds structural ids only - no comment text,
+/// card titles or email addresses are copied into this table.
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  actorId   String?
+  boardId   String?
+  cardId    String?
+  commentId String?
+  kind      String
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user    User     @relation("NotificationRecipient", fields: [userId], references: [id], onDelete: Cascade)
+  actor   User?    @relation("NotificationActor", fields: [actorId], references: [id], onDelete: SetNull)
+  board   Board?   @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  card    Card?    @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  comment Comment? @relation(fields: [commentId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([userId, readAt])
 }
