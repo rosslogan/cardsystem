@@ -13,10 +13,16 @@ import { cardInclude, toCardDto } from "../dto";
 import { sendError, sendValidationError } from "../http";
 import { rankBetween, resolveMoveNeighbours, sortByRank } from "../rank";
 import { requireAuth } from "../auth/middleware";
+import { createCardChecklistsRouter } from "./checklists";
+import { createCardLabelsRouter } from "./labels";
 
 export function createCardsRouter(config: AppConfig): Router {
   const router = Router();
   router.use(requireAuth(config));
+
+  // Card sub-resources (labels, checklists).
+  router.use("/:cardId/labels", createCardLabelsRouter(config));
+  router.use("/:cardId/checklists", createCardChecklistsRouter(config));
 
   // Card detail, including current assignees. Archived cards remain readable so
   // they can be inspected and restored.

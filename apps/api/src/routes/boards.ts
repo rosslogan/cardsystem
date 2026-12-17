@@ -13,14 +13,18 @@ import type { AppConfig } from "../config";
 import { AUDIT_ACTIONS, writeAudit } from "../audit";
 import { auditAuthzDenied, canEditBoardContent, canManageBoard, getBoardAccess, getWorkspaceAccess } from "../access";
 import { prisma } from "../db";
-import { toBoardDto, toBoardMemberDto, toCardDto, toListDto } from "../dto";
+import { toBoardDto, toBoardMemberDto, toCardDto, toLabelDto, toListDto } from "../dto";
 import { sendError, sendValidationError } from "../http";
 import { rankBetween, resolveInsertNeighbours, sortByRank } from "../rank";
+import { createBoardLabelsRouter } from "./labels";
 import { requireAuth } from "../auth/middleware";
 
 export function createBoardsRouter(config: AppConfig): Router {
   const router = Router();
   router.use(requireAuth(config));
+
+  // Board-scoped labels.
+  router.use("/:boardId/labels", createBoardLabelsRouter(config));
 
   // Create a board inside an accessible workspace. The creator becomes board ADMIN.
   // Boards start empty (no starter lists) so the MVP stays deterministic.
@@ -99,11 +103,18 @@ export function createBoardsRouter(config: AppConfig): Router {
         include: {
           cards: {
             where: { archivedAt: null },
-            include: { assignees: { include: { user: true } } },
+            include: {
+              assignees: { include: { user: true } },
+              labels: { include: { label: true } },
+              checklists: { include: { items: true } },
+            },
           },
         },
       }),
     );
+
+    const boardLabels = await prisma.label.findMany({ where: { boardId } });
+    boardLabels.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 
     const body: BoardDetailResponse = {
       board: toBoardDto(access.board, access.effectiveBoardRole),
@@ -112,6 +123,7 @@ export function createBoardsRouter(config: AppConfig): Router {
         ...toListDto(list),
         cards: sortByRank(list.cards).map(toCardDto),
       })),
+      labels: boardLabels.map(toLabelDto),
     };
     res.status(200).json(body);
   });

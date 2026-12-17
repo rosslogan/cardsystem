@@ -29,7 +29,9 @@ import {
   updateList,
 } from "../lib/api";
 import { describeApiError } from "../lib/errors";
+import { labelColorClass } from "../lib/labelColors";
 import CardModal, { dueStatus } from "./CardModal";
+import { progress } from "./CardChecklists";
 
 type DragData =
   | { type: "list"; listId: string }
@@ -273,6 +275,8 @@ export default function BoardView({
       {openCard ? (
         <CardModal
           card={openCard}
+          boardId={boardId}
+          labels={data?.labels ?? []}
           members={data?.members ?? []}
           canEdit={canEdit}
           onClose={() => setOpenCardId(null)}
@@ -502,6 +506,8 @@ function SortableCardItem({
         ? "font-medium text-amber-600"
         : "text-slate-400";
 
+  const checklistProgress = progress(card.checklists.flatMap((checklist) => checklist.items));
+
   return (
     <li ref={setNodeRef} style={style} {...attributes}>
       <button
@@ -510,10 +516,32 @@ function SortableCardItem({
         {...listeners}
         className="w-full cursor-grab rounded-lg bg-white px-3 py-2 text-left text-sm shadow-sm ring-1 ring-slate-200 transition hover:ring-slate-400 active:cursor-grabbing"
       >
+        {card.labels.length > 0 ? (
+          <span className="mb-1 flex flex-wrap gap-1">
+            {card.labels.map((label) => (
+              <span
+                key={label.id}
+                title={label.name}
+                className={`h-2.5 w-6 rounded-full ${labelColorClass(label.color)}`}
+              />
+            ))}
+          </span>
+        ) : null}
         <span className="block break-words">{card.title}</span>
         {card.assignees.length > 0 ? (
           <span className="mt-1 block truncate text-xs text-slate-400">
             {card.assignees.map((a) => a.name ?? a.email).join(", ")}
+          </span>
+        ) : null}
+        {checklistProgress.total > 0 ? (
+          <span className="mt-1 flex items-center gap-1 text-xs text-slate-400">
+            <span className="inline-block h-1.5 w-16 overflow-hidden rounded-full bg-slate-200 align-middle">
+              <span
+                className="block h-full rounded-full bg-emerald-500"
+                style={{ width: `${checklistProgress.percent}%` }}
+              />
+            </span>
+            {checklistProgress.done}/{checklistProgress.total}
           </span>
         ) : null}
         {card.dueDate ? (

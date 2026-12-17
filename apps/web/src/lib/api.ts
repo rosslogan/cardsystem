@@ -7,10 +7,15 @@ import {
   BoardMemberResponseSchema,
   BoardResponseSchema,
   CardResponseSchema,
+  ChecklistItemResponseSchema,
+  ChecklistResponseSchema,
   HealthResponseSchema,
+  LabelListResponseSchema,
+  LabelResponseSchema,
   ListResponseSchema,
   LogoutResponseSchema,
   MeResponseSchema,
+  OkResponseSchema,
   WorkspaceDetailResponseSchema,
   WorkspaceListResponseSchema,
   WorkspaceMemberResponseSchema,
@@ -23,9 +28,16 @@ import {
   type BoardResponse,
   type CardDto,
   type CardResponse,
+  type ChecklistItemDto,
+  type ChecklistItemResponse,
+  type ChecklistResponse,
   type HealthResponse,
+  type LabelColor,
+  type LabelListResponse,
+  type LabelResponse,
   type ListResponse,
   type MeResponse,
+  type OkResponse,
   type WorkspaceDetailResponse,
   type WorkspaceListResponse,
   type WorkspaceMemberResponse,
@@ -53,7 +65,6 @@ interface RequestOptions {
   method?: "GET" | "POST" | "PATCH" | "DELETE";
   body?: unknown;
 }
-
 type Parser<T> = { parse: (value: unknown) => T };
 
 async function requestJson<T>(
@@ -285,3 +296,97 @@ export function moveCard(
 }
 
 export type { CardDto };
+
+// ---------------------------------------------------------------------------
+// Labels & checklists (M2.1)
+// ---------------------------------------------------------------------------
+
+export function listBoardLabels(boardId: string): Promise<LabelListResponse> {
+  return requestJson(`/api/boards/${boardId}/labels`, LabelListResponseSchema);
+}
+
+export function createLabel(
+  boardId: string,
+  input: { name: string; color: LabelColor },
+): Promise<LabelResponse> {
+  return requestJson(`/api/boards/${boardId}/labels`, LabelResponseSchema, {
+    method: "POST",
+    body: input,
+  });
+}
+
+export function updateLabel(
+  labelId: string,
+  input: { name?: string; color?: LabelColor },
+): Promise<LabelResponse> {
+  return requestJson(`/api/labels/${labelId}`, LabelResponseSchema, {
+    method: "PATCH",
+    body: input,
+  });
+}
+
+export function deleteLabel(labelId: string): Promise<OkResponse> {
+  return requestJson(`/api/labels/${labelId}`, OkResponseSchema, { method: "DELETE" });
+}
+
+export function attachCardLabel(cardId: string, labelId: string): Promise<CardResponse> {
+  return requestJson(`/api/cards/${cardId}/labels`, CardResponseSchema, {
+    method: "POST",
+    body: { labelId },
+  });
+}
+
+export function detachCardLabel(cardId: string, labelId: string): Promise<CardResponse> {
+  return requestJson(`/api/cards/${cardId}/labels/${labelId}`, CardResponseSchema, {
+    method: "DELETE",
+  });
+}
+
+export function createChecklist(cardId: string, title: string): Promise<ChecklistResponse> {
+  return requestJson(`/api/cards/${cardId}/checklists`, ChecklistResponseSchema, {
+    method: "POST",
+    body: { title },
+  });
+}
+
+export function updateChecklist(checklistId: string, title: string): Promise<ChecklistResponse> {
+  return requestJson(`/api/checklists/${checklistId}`, ChecklistResponseSchema, {
+    method: "PATCH",
+    body: { title },
+  });
+}
+
+export function deleteChecklist(checklistId: string): Promise<OkResponse> {
+  return requestJson(`/api/checklists/${checklistId}`, OkResponseSchema, { method: "DELETE" });
+}
+
+export function createChecklistItem(
+  checklistId: string,
+  input: { content: string; afterItemId?: string },
+): Promise<ChecklistItemResponse> {
+  return requestJson(`/api/checklists/${checklistId}/items`, ChecklistItemResponseSchema, {
+    method: "POST",
+    body: input,
+  });
+}
+
+export function updateChecklistItem(
+  itemId: string,
+  input: {
+    content?: string;
+    isDone?: boolean;
+    beforeItemId?: string | null;
+    afterItemId?: string | null;
+  },
+): Promise<ChecklistItemResponse> {
+  return requestJson(`/api/checklist-items/${itemId}`, ChecklistItemResponseSchema, {
+    method: "PATCH",
+    body: input,
+  });
+}
+
+export function deleteChecklistItem(itemId: string): Promise<OkResponse> {
+  return requestJson(`/api/checklist-items/${itemId}`, OkResponseSchema, { method: "DELETE" });
+}
+
+export type { ChecklistItemDto };

@@ -1,12 +1,15 @@
 import type {
   Board,
   BoardMember,
+  Checklist,
+  ChecklistItem,
+  Label,
   List,
   Role,
   Workspace,
   WorkspaceMember,
 } from "@prisma/client";
-import type { CardWithAssignees } from "./dto";
+import type { CardWithRelations } from "./dto";
 import { cardInclude } from "./dto";
 import type { Request } from "express";
 import { AUDIT_ACTIONS, writeAudit } from "./audit";
@@ -88,7 +91,7 @@ export type CardAccess =
   | { status: "forbidden" }
   | {
       status: "ok";
-      card: CardWithAssignees;
+      card: CardWithRelations;
       list: List;
       board: Board;
       workspaceMembership: WorkspaceMember | null;
@@ -113,6 +116,115 @@ export async function getCardAccess(userId: string, cardId: string): Promise<Car
     workspaceMembership: listAccess.workspaceMembership,
     boardMembership: listAccess.boardMembership,
     effectiveBoardRole: listAccess.effectiveBoardRole,
+  };
+}
+
+export type LabelAccess =
+  | { status: "not_found" }
+  | { status: "forbidden" }
+  | {
+      status: "ok";
+      label: Label;
+      board: Board;
+      workspaceMembership: WorkspaceMember | null;
+      boardMembership: BoardMember | null;
+      effectiveBoardRole: Role | null;
+    };
+
+/** Resolve a label -> board -> access chain for the caller. */
+export async function getLabelAccess(userId: string, labelId: string): Promise<LabelAccess> {
+  const label = await prisma.label.findUnique({ where: { id: labelId } });
+  if (!label) return { status: "not_found" };
+
+  const boardAccess = await getBoardAccess(userId, label.boardId);
+  if (boardAccess.status === "forbidden") return { status: "forbidden" };
+  if (boardAccess.status === "not_found") return { status: "not_found" };
+
+  return {
+    status: "ok",
+    label,
+    board: boardAccess.board,
+    workspaceMembership: boardAccess.workspaceMembership,
+    boardMembership: boardAccess.boardMembership,
+    effectiveBoardRole: boardAccess.effectiveBoardRole,
+  };
+}
+
+export type ChecklistAccess =
+  | { status: "not_found" }
+  | { status: "forbidden" }
+  | {
+      status: "ok";
+      checklist: Checklist;
+      card: CardWithRelations;
+      list: List;
+      board: Board;
+      workspaceMembership: WorkspaceMember | null;
+      boardMembership: BoardMember | null;
+      effectiveBoardRole: Role | null;
+    };
+
+/** Resolve a checklist -> card -> board -> access chain for the caller. */
+export async function getChecklistAccess(
+  userId: string,
+  checklistId: string,
+): Promise<ChecklistAccess> {
+  const checklist = await prisma.checklist.findUnique({ where: { id: checklistId } });
+  if (!checklist) return { status: "not_found" };
+
+  const cardAccess = await getCardAccess(userId, checklist.cardId);
+  if (cardAccess.status === "forbidden") return { status: "forbidden" };
+  if (cardAccess.status === "not_found") return { status: "not_found" };
+
+  return {
+    status: "ok",
+    checklist,
+    card: cardAccess.card,
+    list: cardAccess.list,
+    board: cardAccess.board,
+    workspaceMembership: cardAccess.workspaceMembership,
+    boardMembership: cardAccess.boardMembership,
+    effectiveBoardRole: cardAccess.effectiveBoardRole,
+  };
+}
+
+export type ChecklistItemAccess =
+  | { status: "not_found" }
+  | { status: "forbidden" }
+  | {
+      status: "ok";
+      item: ChecklistItem;
+      checklist: Checklist;
+      card: CardWithRelations;
+      list: List;
+      board: Board;
+      workspaceMembership: WorkspaceMember | null;
+      boardMembership: BoardMember | null;
+      effectiveBoardRole: Role | null;
+    };
+
+/** Resolve a checklist item -> checklist -> card -> board -> access chain. */
+export async function getChecklistItemAccess(
+  userId: string,
+  itemId: string,
+): Promise<ChecklistItemAccess> {
+  const item = await prisma.checklistItem.findUnique({ where: { id: itemId } });
+  if (!item) return { status: "not_found" };
+
+  const checklistAccess = await getChecklistAccess(userId, item.checklistId);
+  if (checklistAccess.status === "forbidden") return { status: "forbidden" };
+  if (checklistAccess.status === "not_found") return { status: "not_found" };
+
+  return {
+    status: "ok",
+    item,
+    checklist: checklistAccess.checklist,
+    card: checklistAccess.card,
+    list: checklistAccess.list,
+    board: checklistAccess.board,
+    workspaceMembership: checklistAccess.workspaceMembership,
+    boardMembership: checklistAccess.boardMembership,
+    effectiveBoardRole: checklistAccess.effectiveBoardRole,
   };
 }
 

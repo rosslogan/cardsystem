@@ -1,14 +1,31 @@
-import type { Board, BoardMember, Card, CardAssignee, List, User, Workspace, WorkspaceMember } from "@prisma/client";
+import type {
+  Board,
+  BoardMember,
+  Card,
+  CardAssignee,
+  CardLabel,
+  Checklist,
+  ChecklistItem,
+  Label,
+  List,
+  User,
+  Workspace,
+  WorkspaceMember,
+} from "@prisma/client";
 import { Prisma } from "@prisma/client";
 import type {
   Board as BoardDto,
   BoardMember as BoardMemberDto,
   CardAssigneeDto,
   CardDto,
+  ChecklistDto,
+  ChecklistItemDto,
+  LabelDto,
   ListDto,
   Workspace as WorkspaceDto,
   WorkspaceMember as WorkspaceMemberDto,
 } from "@cardsystem/shared";
+import { sortByRank } from "./rank";
 
 /** Prisma rows -> API DTOs (shared Zod types). Dates become ISO strings. */
 
@@ -73,17 +90,23 @@ export function toListDto(list: List): ListDto {
   };
 }
 
-/** A card row together with its assignees (and their users). */
-export type CardWithAssignees = Card & { assignees: Array<CardAssignee & { user: User }> };
+/** A card row together with its assignees, labels and checklists. */
+export type CardWithRelations = Card & {
+  assignees: Array<CardAssignee & { user: User }>;
+  labels: Array<CardLabel & { label: Label }>;
+  checklists: Array<Checklist & { items: ChecklistItem[] }>;
+};
 
-/** Prisma include used everywhere a card DTO is produced. `satisfies` keeps the
- * literal shape (so nested `user: true` is inferred) while type-checking
- * against Prisma's include contract. */
+/** Prisma include used everywhere a card DTO is produced. `as const` + `satisfies`
+ * keeps the literal shape (so nested relations are inferred) while
+ * type-checking against Prisma's include contract. */
 export const cardInclude = {
   assignees: { include: { user: true } },
+  labels: { include: { label: true } },
+  checklists: { include: { items: true } },
 } as const satisfies Prisma.CardInclude;
 
-export function toCardDto(card: CardWithAssignees): CardDto {
+export function toCardDto(card: CardWithRelations): CardDto {
   return {
     id: card.id,
     listId: card.listId,
@@ -96,8 +119,45 @@ export function toCardDto(card: CardWithAssignees): CardDto {
     assignees: card.assignees
       .map(toCardAssigneeDto)
       .sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0)),
+    labels: card.labels
+      .map((link) => toLabelDto(link.label))
+      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)),
+    checklists: sortByRank(card.checklists).map(toChecklistDto),
     createdAt: card.createdAt.toISOString(),
     updatedAt: card.updatedAt.toISOString(),
+  };
+}
+
+export function toLabelDto(label: Label): LabelDto {
+  return {
+    id: label.id,
+    boardId: label.boardId,
+    name: label.name,
+    color: label.color as LabelDto["color"],
+  };
+}
+
+export function toChecklistItemDto(item: ChecklistItem): ChecklistItemDto {
+  return {
+    id: item.id,
+    checklistId: item.checklistId,
+    content: item.content,
+    isDone: item.isDone,
+    rank: item.rank,
+    createdAt: item.createdAt.toISOString(),
+    updatedAt: item.updatedAt.toISOString(),
+  };
+}
+
+export function toChecklistDto(checklist: Checklist & { items: ChecklistItem[] }): ChecklistDto {
+  return {
+    id: checklist.id,
+    cardId: checklist.cardId,
+    title: checklist.title,
+    rank: checklist.rank,
+    items: sortByRank(checklist.items).map(toChecklistItemDto),
+    createdAt: checklist.createdAt.toISOString(),
+    updatedAt: checklist.updatedAt.toISOString(),
   };
 }
 

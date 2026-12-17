@@ -10,6 +10,8 @@ import { createWorkspacesRouter } from "./routes/workspaces";
 import { createBoardsRouter } from "./routes/boards";
 import { createListsRouter } from "./routes/lists";
 import { createCardsRouter } from "./routes/cards";
+import { createLabelsRouter } from "./routes/labels";
+import { createChecklistsRouter, createChecklistItemsRouter } from "./routes/checklists";
 
 /**
  * Build the Express application.
@@ -62,6 +64,9 @@ export function createApp(config: AppConfig): Express {
   app.use("/api/boards", createBoardsRouter(config));
   app.use("/api/lists", createListsRouter(config));
   app.use("/api/cards", createCardsRouter(config));
+  app.use("/api/labels", createLabelsRouter(config));
+  app.use("/api/checklists", createChecklistsRouter(config));
+  app.use("/api/checklist-items", createChecklistItemsRouter(config));
 
   // 404 for anything unmatched under /api.
   app.use((req: Request, res: Response) => {

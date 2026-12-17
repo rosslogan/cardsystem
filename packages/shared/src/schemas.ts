@@ -35,12 +35,6 @@ export const RankSchema = z
   .regex(/^[A-Za-z0-9]+$/, "rank must be base62-like");
 export type Rank = z.infer<typeof RankSchema>;
 
-const cuidLike = z
-  .string()
-  .min(1)
-  .max(64)
-  .regex(/^[a-z0-9]+$/i, "expected an opaque identifier");
-
 /** ISO-8601 timestamp string. */
 export const TimestampSchema = z.string().datetime({ offset: true });
 export type Timestamp = z.infer<typeof TimestampSchema>;
@@ -59,13 +53,6 @@ export const LabelColorSchema = z.enum([
   "grey",
 ]);
 export type LabelColor = z.infer<typeof LabelColorSchema>;
-
-export const CreateLabelSchema = z.object({
-  boardId: cuidLike,
-  name: z.string().trim().min(1).max(60),
-  color: LabelColorSchema,
-});
-export type CreateLabelInput = z.infer<typeof CreateLabelSchema>;
 
 /** Email-ish login identifier (kept deliberately permissive, never logged). */
 export const EmailSchema = z.string().trim().toLowerCase().email().max(254);
@@ -306,6 +293,106 @@ export const CardAssigneeDtoSchema = z.object({
 });
 export type CardAssigneeDto = z.infer<typeof CardAssigneeDtoSchema>;
 
+// ---------------------------------------------------------------------------
+// Labels & checklists (M2.1)
+// ---------------------------------------------------------------------------
+
+/** A board-scoped label. `name` is user content and is never written to logs. */
+export const LabelDtoSchema = z.object({
+  id: IdSchema,
+  boardId: IdSchema,
+  name: z.string(),
+  color: LabelColorSchema,
+});
+export type LabelDto = z.infer<typeof LabelDtoSchema>;
+
+export const LabelResponseSchema = z.object({ label: LabelDtoSchema });
+export type LabelResponse = z.infer<typeof LabelResponseSchema>;
+
+export const LabelListResponseSchema = z.object({ labels: z.array(LabelDtoSchema) });
+export type LabelListResponse = z.infer<typeof LabelListResponseSchema>;
+
+export const CreateLabelSchema = z.object({
+  name: z.string().trim().min(1).max(60),
+  color: LabelColorSchema,
+});
+export type CreateLabelInput = z.infer<typeof CreateLabelSchema>;
+
+export const UpdateLabelSchema = z
+  .object({
+    name: z.string().trim().min(1).max(60).optional(),
+    color: LabelColorSchema.optional(),
+  })
+  .refine((v) => v.name !== undefined || v.color !== undefined, {
+    message: "provide at least one of name or color",
+  });
+export type UpdateLabelInput = z.infer<typeof UpdateLabelSchema>;
+
+/** Attach/detach an existing board label on a card. */
+export const CardLabelToggleSchema = z.object({ labelId: IdSchema });
+export type CardLabelToggleInput = z.infer<typeof CardLabelToggleSchema>;
+
+/** A single checklist item. `content` is user content and is never logged. */
+export const ChecklistItemDtoSchema = z.object({
+  id: IdSchema,
+  checklistId: IdSchema,
+  content: z.string(),
+  isDone: z.boolean(),
+  rank: RankValueSchema,
+  createdAt: TimestampSchema,
+  updatedAt: TimestampSchema,
+});
+export type ChecklistItemDto = z.infer<typeof ChecklistItemDtoSchema>;
+
+export const ChecklistDtoSchema = z.object({
+  id: IdSchema,
+  cardId: IdSchema,
+  title: z.string(),
+  rank: RankValueSchema,
+  items: z.array(ChecklistItemDtoSchema),
+  createdAt: TimestampSchema,
+  updatedAt: TimestampSchema,
+});
+export type ChecklistDto = z.infer<typeof ChecklistDtoSchema>;
+
+export const CreateChecklistSchema = z.object({
+  title: z.string().trim().min(1).max(200),
+});
+export type CreateChecklistInput = z.infer<typeof CreateChecklistSchema>;
+
+export const UpdateChecklistSchema = z.object({
+  title: z.string().trim().min(1).max(200),
+});
+export type UpdateChecklistInput = z.infer<typeof UpdateChecklistSchema>;
+
+export const CreateChecklistItemSchema = z.object({
+  content: z.string().trim().min(1).max(500),
+  /** Insert after this sibling item; omitted = append at the end. */
+  afterItemId: IdSchema.optional(),
+});
+export type CreateChecklistItemInput = z.infer<typeof CreateChecklistItemSchema>;
+
+export const UpdateChecklistItemSchema = z
+  .object({
+    content: z.string().trim().min(1).max(500).optional(),
+    isDone: z.boolean().optional(),
+    beforeItemId: IdSchema.nullish(),
+    afterItemId: IdSchema.nullish(),
+  })
+  .refine((v) => Object.values(v).some((value) => value !== undefined), {
+    message: "provide at least one field to update",
+  });
+export type UpdateChecklistItemInput = z.infer<typeof UpdateChecklistItemSchema>;
+
+export const ChecklistResponseSchema = z.object({ checklist: ChecklistDtoSchema });
+export type ChecklistResponse = z.infer<typeof ChecklistResponseSchema>;
+
+export const ChecklistItemResponseSchema = z.object({ item: ChecklistItemDtoSchema });
+export type ChecklistItemResponse = z.infer<typeof ChecklistItemResponseSchema>;
+
+export const OkResponseSchema = z.object({ ok: z.literal(true) });
+export type OkResponse = z.infer<typeof OkResponseSchema>;
+
 /** Card payload. `title`/`description` are user content and MUST never be
  * written to application logs. */
 export const CardDtoSchema = z.object({
@@ -318,6 +405,8 @@ export const CardDtoSchema = z.object({
   rank: RankValueSchema,
   archivedAt: TimestampSchema.nullable(),
   assignees: z.array(CardAssigneeDtoSchema),
+  labels: z.array(LabelDtoSchema),
+  checklists: z.array(ChecklistDtoSchema),
   createdAt: TimestampSchema,
   updatedAt: TimestampSchema,
 });
@@ -387,6 +476,7 @@ export const BoardDetailResponseSchema = z.object({
   board: BoardSchema,
   members: z.array(BoardMemberSchema),
   lists: z.array(ListWithCardsSchema),
+  labels: z.array(LabelDtoSchema),
 });
 export type BoardDetailResponse = z.infer<typeof BoardDetailResponseSchema>;
 

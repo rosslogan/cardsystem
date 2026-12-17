@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import type { BoardMember, CardDto } from "@cardsystem/shared";
+import type { BoardMember, CardDto, LabelDto } from "@cardsystem/shared";
 import {
   addCardAssignee,
   removeCardAssignee,
@@ -7,6 +7,9 @@ import {
   type CardInput,
 } from "../lib/api";
 import { describeApiError } from "../lib/errors";
+import type { MutationRunner } from "../lib/runner";
+import CardLabels from "./CardLabels";
+import CardChecklists from "./CardChecklists";
 
 export type DueStatus = "overdue" | "due-soon" | null;
 
@@ -38,6 +41,8 @@ const FOCUSABLE =
  */
 export default function CardModal({
   card,
+  boardId,
+  labels,
   members,
   canEdit,
   onClose,
@@ -45,6 +50,8 @@ export default function CardModal({
   onError,
 }: {
   card: CardDto;
+  boardId: string;
+  labels: LabelDto[];
   members: BoardMember[];
   canEdit: boolean;
   onClose: () => void;
@@ -171,6 +178,7 @@ export default function CardModal({
   const assignedIds = new Set(card.assignees.map((a) => a.userId));
   const available = members.filter((m) => !assignedIds.has(m.userId));
   const status = dueStatus(card);
+  const runner: MutationRunner = { busy, run: (action) => perform(action) };
 
   return (
     <div
@@ -372,6 +380,16 @@ export default function CardModal({
             <p className="text-xs text-slate-400">All board members are already assigned.</p>
           ) : null}
         </section>
+
+        <CardLabels
+          card={card}
+          boardId={boardId}
+          boardLabels={labels}
+          canEdit={canEdit}
+          runner={runner}
+        />
+
+        <CardChecklists card={card} canEdit={canEdit} runner={runner} />
       </div>
     </div>
   );
