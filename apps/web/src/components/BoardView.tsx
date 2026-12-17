@@ -20,17 +20,16 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import type { BoardDetailResponse, CardDto, ListWithCards } from "@cardsystem/shared";
 import {
-  archiveCard,
   archiveList,
   createCard,
   createList,
   getBoard,
   moveCard,
   moveList,
-  updateCard,
   updateList,
 } from "../lib/api";
 import { describeApiError } from "../lib/errors";
+import CardModal, { dueStatus } from "./CardModal";
 
 type DragData =
   | { type: "list"; listId: string }
@@ -125,7 +124,8 @@ export default function BoardView({
     [reload],
   );
 
-  const canDrag = data !== null && data.board.role !== "VIEWER" && !mutating;
+  const canEdit = data !== null && data.board.role !== "VIEWER";
+  const canDrag = canEdit && !mutating;
 
   function onDragStart(event: DragStartEvent): void {
     const dragData = event.active.data.current as DragData | undefined;
@@ -158,7 +158,10 @@ export default function BoardView({
 
       const next = applyListMove(data, dragData.listId, overData.listId, movingDown);
       await mutate(next, () =>
-        moveList(dragData.listId, movingDown ? { afterListId: overData.listId } : { beforeListId: overData.listId }),
+        moveList(
+          dragData.listId,
+          movingDown ? { afterListId: overData.listId } : { beforeListId: overData.listId },
+        ),
       );
       return;
     }
@@ -167,6 +170,7 @@ export default function BoardView({
     const targetListId = overData.listId;
     if (!targetListId) return;
     const overCardId = overData.type === "card" ? overData.cardId : null;
+    if (overCardId === dragData.cardId) return;
 
     const originList = data.lists.find((l) => l.id === dragData.listId);
     const originIndex = originList?.cards.findIndex((c) => c.id === dragData.cardId) ?? -1;
@@ -177,8 +181,6 @@ export default function BoardView({
       originIndex !== -1 &&
       overIndexInOrigin !== -1 &&
       originIndex < overIndexInOrigin;
-
-    if (overCardId === dragData.cardId) return;
 
     const intent: CardMoveIntent = {
       cardId: dragData.cardId,
@@ -219,7 +221,7 @@ export default function BoardView({
           {data ? (
             <p className="text-xs text-slate-400">
               Role: {data.board.role ?? "workspace member"}
-              {data.board.role === "VIEWER" ? " · drag-and-drop disabled (read-only)" : ""}
+              {!canEdit ? " · read-only (drag-and-drop disabled)" : ""}
             </p>
           ) : null}
         </div>
@@ -248,6 +250,7 @@ export default function BoardView({
                 key={list.id}
                 list={list}
                 disabled={!canDrag}
+                canEdit={canEdit}
                 onRename={(name) => run(() => updateList(list.id, { name }))}
                 onArchive={() => run(() => archiveList(list.id))}
                 onCreateCard={(title) => run(() => createCard(list.id, { title }))}
@@ -268,16 +271,13 @@ export default function BoardView({
       </DndContext>
 
       {openCard ? (
-        <CardPanel
+        <CardModal
           card={openCard}
+          members={data?.members ?? []}
+          canEdit={canEdit}
           onClose={() => setOpenCardId(null)}
-          onSave={(input) => run(() => updateCard(openCard.id, input))}
-          onArchive={() =>
-            run(async () => {
-              await archiveCard(openCard.id);
-              setOpenCardId(null);
-            })
-          }
+          onChanged={reload}
+          onError={setError}
         />
       ) : null}
     </div>
@@ -327,12 +327,13 @@ function applyCardMove(state: BoardDetailResponse, intent: CardMoveIntent): Boar
 function SortableListColumn(props: {
   list: ListWithCards;
   disabled: boolean;
+  canEdit: boolean;
   onRename: (name: string) => void;
   onArchive: () => void;
   onCreateCard: (title: string) => void;
   onOpenCard: (cardId: string) => void;
 }): JSX.Element {
-  const { list, disabled } = props;
+  const { list, disabled, canEdit } = props;
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: `list:${list.id}`,
     data: { type: "list", listId: list.id } satisfies DragData,
@@ -354,6 +355,7 @@ function SortableListColumn(props: {
       <ListHeader
         list={list}
         disabled={disabled}
+        canEdit={canEdit}
         handleAttributes={attributes}
         handleListeners={listeners}
         onRename={props.onRename}
@@ -390,6 +392,7 @@ function SortableListColumn(props: {
 function ListHeader({
   list,
   disabled,
+  canEdit,
   handleAttributes,
   handleListeners,
   onRename,
@@ -397,6 +400,7 @@ function ListHeader({
 }: {
   list: ListWithCards;
   disabled: boolean;
+  canEdit: boolean;
   handleAttributes: SortableAttributes;
   handleListeners: SortableListeners;
   onRename: (name: string) => void;
@@ -446,21 +450,23 @@ function ListHeader({
       </button>
       <button
         type="button"
-        onClick={() => setEditing(true)}
+        onClick={() => canEdit && setEditing(true)}
         className="min-w-0 flex-1 truncate text-left text-sm font-semibold text-slate-700 hover:text-slate-900"
         title="Rename list"
       >
         {list.name}
       </button>
-      <button
-        type="button"
-        onClick={onArchive}
-        className="shrink-0 rounded px-1 text-xs text-slate-400 transition hover:text-red-600"
-        title="Archive list"
-        aria-label={`Archive list ${list.name}`}
-      >
-        ✕
-      </button>
+      {canEdit ? (
+        <button
+          type="button"
+          onClick={onArchive}
+          className="shrink-0 rounded px-1 text-xs text-slate-400 transition hover:text-red-600"
+          title="Archive list"
+          aria-label={`Archive list ${list.name}`}
+        >
+          ✕
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -488,6 +494,14 @@ function SortableCardItem({
     opacity: isDragging ? 0.4 : 1,
   };
 
+  const status = dueStatus(card);
+  const dueClass =
+    status === "overdue"
+      ? "font-medium text-red-600"
+      : status === "due-soon"
+        ? "font-medium text-amber-600"
+        : "text-slate-400";
+
   return (
     <li ref={setNodeRef} style={style} {...attributes}>
       <button
@@ -497,8 +511,16 @@ function SortableCardItem({
         className="w-full cursor-grab rounded-lg bg-white px-3 py-2 text-left text-sm shadow-sm ring-1 ring-slate-200 transition hover:ring-slate-400 active:cursor-grabbing"
       >
         <span className="block break-words">{card.title}</span>
+        {card.assignees.length > 0 ? (
+          <span className="mt-1 block truncate text-xs text-slate-400">
+            {card.assignees.map((a) => a.name ?? a.email).join(", ")}
+          </span>
+        ) : null}
         {card.dueDate ? (
-          <span className="mt-1 block text-xs text-slate-400">due {card.dueDate.slice(0, 10)}</span>
+          <span className={`mt-1 block text-xs ${dueClass}`}>
+            due {card.dueDate.slice(0, 10)}
+            {status === "overdue" ? " · overdue" : status === "due-soon" ? " · due soon" : ""}
+          </span>
         ) : null}
       </button>
     </li>
@@ -568,128 +590,6 @@ function AddListForm({ onCreate }: { onCreate: (name: string) => void }): JSX.El
       </button>
     </form>
   );
-}
-
-function CardPanel({
-  card,
-  onClose,
-  onSave,
-  onArchive,
-}: {
-  card: CardDto;
-  onClose: () => void;
-  onSave: (input: {
-    title?: string;
-    description?: string | null;
-    startDate?: string | null;
-    dueDate?: string | null;
-  }) => void;
-  onArchive: () => void;
-}): JSX.Element {
-  const [title, setTitle] = useState(card.title);
-  const [description, setDescription] = useState(card.description ?? "");
-  const [startDate, setStartDate] = useState(toDateInput(card.startDate));
-  const [dueDate, setDueDate] = useState(toDateInput(card.dueDate));
-
-  useEffect(() => {
-    setTitle(card.title);
-    setDescription(card.description ?? "");
-    setStartDate(toDateInput(card.startDate));
-    setDueDate(toDateInput(card.dueDate));
-  }, [card]);
-
-  function submit(event: FormEvent<HTMLFormElement>): void {
-    event.preventDefault();
-    const trimmed = title.trim();
-    if (!trimmed) return;
-    onSave({
-      title: trimmed,
-      description: description.trim() ? description : null,
-      startDate: fromDateInput(startDate),
-      dueDate: fromDateInput(dueDate),
-    });
-  }
-
-  return (
-    <aside className="fixed inset-y-0 right-0 z-10 flex w-full max-w-md flex-col gap-4 overflow-y-auto bg-white p-6 shadow-xl ring-1 ring-slate-200">
-      <div className="flex items-center justify-between">
-        <h3 className="text-base font-semibold">Card details</h3>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={onArchive}
-            className="rounded px-2 py-1 text-xs text-slate-500 transition hover:text-red-600"
-          >
-            Archive
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded px-2 py-1 text-xs text-slate-500 transition hover:text-slate-900"
-          >
-            Close
-          </button>
-        </div>
-      </div>
-
-      <form className="flex flex-col gap-3" onSubmit={submit}>
-        <label className="flex flex-col gap-1 text-sm" htmlFor="card-title">
-          <span className="font-medium text-slate-600">Title</span>
-          <input
-            id="card-title"
-            className={inputClass}
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-          />
-        </label>
-
-        <label className="flex flex-col gap-1 text-sm" htmlFor="card-description">
-          <span className="font-medium text-slate-600">Description</span>
-          <textarea
-            id="card-description"
-            className={`${inputClass} min-h-24`}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-          />
-        </label>
-
-        <div className="grid grid-cols-2 gap-3">
-          <label className="flex flex-col gap-1 text-sm" htmlFor="card-start">
-            <span className="font-medium text-slate-600">Start date</span>
-            <input
-              id="card-start"
-              type="date"
-              className={inputClass}
-              value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-sm" htmlFor="card-due">
-            <span className="font-medium text-slate-600">Due date</span>
-            <input
-              id="card-due"
-              type="date"
-              className={inputClass}
-              value={dueDate}
-              onChange={(e) => setDueDate(e.target.value)}
-            />
-          </label>
-        </div>
-
-        <button type="submit" className={buttonClass}>
-          Save changes
-        </button>
-      </form>
-    </aside>
-  );
-}
-
-function toDateInput(iso: string | null): string {
-  return iso ? iso.slice(0, 10) : "";
-}
-
-function fromDateInput(value: string): string | null {
-  return value ? new Date(`${value}T00:00:00.000Z`).toISOString() : null;
 }
 
 const inputClass =

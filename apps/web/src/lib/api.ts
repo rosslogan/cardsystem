@@ -235,6 +235,8 @@ export interface CardInput {
   startDate?: string | null;
   dueDate?: string | null;
   archived?: boolean;
+  /** Explicit archive timestamp, or null to restore. */
+  archivedAt?: string | null;
 }
 
 export function createCard(
@@ -253,6 +255,23 @@ export function updateCard(cardId: string, input: CardInput): Promise<CardRespon
 
 export function archiveCard(cardId: string): Promise<CardResponse> {
   return requestJson(`/api/cards/${cardId}`, CardResponseSchema, { method: "DELETE" });
+}
+
+export function getCard(cardId: string): Promise<CardResponse> {
+  return requestJson(`/api/cards/${cardId}`, CardResponseSchema);
+}
+
+export function addCardAssignee(cardId: string, userId: string): Promise<CardResponse> {
+  return requestJson(`/api/cards/${cardId}/assignees`, CardResponseSchema, {
+    method: "POST",
+    body: { userId },
+  });
+}
+
+export function removeCardAssignee(cardId: string, userId: string): Promise<CardResponse> {
+  return requestJson(`/api/cards/${cardId}/assignees/${userId}`, CardResponseSchema, {
+    method: "DELETE",
+  });
 }
 
 export function moveCard(

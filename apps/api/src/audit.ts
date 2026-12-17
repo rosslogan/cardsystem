@@ -1,7 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "./db";
 import { logger, describeError } from "./logger";
-
 /**
  * Append-only audit trail.
  *
@@ -62,6 +61,8 @@ export const AUDIT_ACTIONS = {
   CARD_UPDATE: "CARD_UPDATE",
   CARD_ARCHIVE: "CARD_ARCHIVE",
   CARD_MOVE: "CARD_MOVE",
+  CARD_ASSIGNEE_ADD: "CARD_ASSIGNEE_ADD",
+  CARD_ASSIGNEE_REMOVE: "CARD_ASSIGNEE_REMOVE",
   AUTHZ_DENIED: "AUTHZ_DENIED",
 } as const;
 

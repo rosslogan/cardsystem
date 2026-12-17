@@ -1,12 +1,13 @@
 import type {
   Board,
   BoardMember,
-  Card,
   List,
   Role,
   Workspace,
   WorkspaceMember,
 } from "@prisma/client";
+import type { CardWithAssignees } from "./dto";
+import { cardInclude } from "./dto";
 import type { Request } from "express";
 import { AUDIT_ACTIONS, writeAudit } from "./audit";
 import { prisma } from "./db";
@@ -87,7 +88,7 @@ export type CardAccess =
   | { status: "forbidden" }
   | {
       status: "ok";
-      card: Card;
+      card: CardWithAssignees;
       list: List;
       board: Board;
       workspaceMembership: WorkspaceMember | null;
@@ -97,7 +98,7 @@ export type CardAccess =
 
 /** Resolve a card -> list -> board -> access chain for the caller. */
 export async function getCardAccess(userId: string, cardId: string): Promise<CardAccess> {
-  const card = await prisma.card.findUnique({ where: { id: cardId } });
+  const card = await prisma.card.findUnique({ where: { id: cardId }, include: cardInclude });
   if (!card) return { status: "not_found" };
 
   const listAccess = await getListAccess(userId, card.listId);

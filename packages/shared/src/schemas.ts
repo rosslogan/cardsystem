@@ -295,6 +295,17 @@ export const ListDtoSchema = z.object({
 });
 export type ListDto = z.infer<typeof ListDtoSchema>;
 
+/** A user assigned to a card. Identity fields are returned only to callers
+ * with board/workspace access and are never written to logs. */
+export const CardAssigneeDtoSchema = z.object({
+  id: IdSchema,
+  userId: IdSchema,
+  name: z.string().nullable(),
+  email: EmailSchema,
+  createdAt: TimestampSchema,
+});
+export type CardAssigneeDto = z.infer<typeof CardAssigneeDtoSchema>;
+
 /** Card payload. `title`/`description` are user content and MUST never be
  * written to application logs. */
 export const CardDtoSchema = z.object({
@@ -306,6 +317,7 @@ export const CardDtoSchema = z.object({
   dueDate: TimestampSchema.nullable(),
   rank: RankValueSchema,
   archivedAt: TimestampSchema.nullable(),
+  assignees: z.array(CardAssigneeDtoSchema),
   createdAt: TimestampSchema,
   updatedAt: TimestampSchema,
 });
@@ -350,12 +362,19 @@ export const UpdateCardSchema = z
     description: z.string().max(20_000).nullable().optional(),
     startDate: TimestampSchema.nullable().optional(),
     dueDate: TimestampSchema.nullable().optional(),
+    /** true archives, false restores. */
     archived: z.boolean().optional(),
+    /** Explicit archive timestamp, or null to restore/clear. */
+    archivedAt: TimestampSchema.nullable().optional(),
   })
   .refine((v) => Object.values(v).some((value) => value !== undefined), {
     message: "provide at least one field to update",
   });
 export type UpdateCardInput = z.infer<typeof UpdateCardSchema>;
+
+/** Assign a user (by id) to a card. */
+export const AssignCardUserSchema = z.object({ userId: IdSchema });
+export type AssignCardUserInput = z.infer<typeof AssignCardUserSchema>;
 
 export const ListResponseSchema = z.object({ list: ListDtoSchema });
 export type ListResponse = z.infer<typeof ListResponseSchema>;

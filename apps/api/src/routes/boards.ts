@@ -94,7 +94,14 @@ export function createBoardsRouter(config: AppConfig): Router {
     const lists = sortByRank(
       await prisma.list.findMany({
         where: { boardId, archivedAt: null },
-        include: { cards: { where: { archivedAt: null } } },
+        // The assignee include is written inline: spreading a shared constant
+        // here defeats Prisma's literal type inference for nested includes.
+        include: {
+          cards: {
+            where: { archivedAt: null },
+            include: { assignees: { include: { user: true } } },
+          },
+        },
       }),
     );
 

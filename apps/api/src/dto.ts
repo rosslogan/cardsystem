@@ -1,7 +1,9 @@
-import type { Board, BoardMember, Card, List, User, Workspace, WorkspaceMember } from "@prisma/client";
+import type { Board, BoardMember, Card, CardAssignee, List, User, Workspace, WorkspaceMember } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import type {
   Board as BoardDto,
   BoardMember as BoardMemberDto,
+  CardAssigneeDto,
   CardDto,
   ListDto,
   Workspace as WorkspaceDto,
@@ -71,7 +73,17 @@ export function toListDto(list: List): ListDto {
   };
 }
 
-export function toCardDto(card: Card): CardDto {
+/** A card row together with its assignees (and their users). */
+export type CardWithAssignees = Card & { assignees: Array<CardAssignee & { user: User }> };
+
+/** Prisma include used everywhere a card DTO is produced. `satisfies` keeps the
+ * literal shape (so nested `user: true` is inferred) while type-checking
+ * against Prisma's include contract. */
+export const cardInclude = {
+  assignees: { include: { user: true } },
+} as const satisfies Prisma.CardInclude;
+
+export function toCardDto(card: CardWithAssignees): CardDto {
   return {
     id: card.id,
     listId: card.listId,
@@ -81,7 +93,20 @@ export function toCardDto(card: Card): CardDto {
     dueDate: isoOrNull(card.dueDate),
     rank: card.rank,
     archivedAt: isoOrNull(card.archivedAt),
+    assignees: card.assignees
+      .map(toCardAssigneeDto)
+      .sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0)),
     createdAt: card.createdAt.toISOString(),
     updatedAt: card.updatedAt.toISOString(),
+  };
+}
+
+export function toCardAssigneeDto(assignee: CardAssignee & { user: User }): CardAssigneeDto {
+  return {
+    id: assignee.id,
+    userId: assignee.userId,
+    name: assignee.user.name,
+    email: assignee.user.email,
+    createdAt: assignee.createdAt.toISOString(),
   };
 }

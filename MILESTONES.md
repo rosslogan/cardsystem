@@ -17,7 +17,7 @@ implemented, verified, and committed.
 
 ## Epic 2 — Card Depth
 
-- [ ] M2.0 — Card Detail Modal Core
+- [x] M2.0 — Card Detail Modal Core
 - [ ] M2.1 — Labels & Checklists
 - [ ] M2.2 — Board Search & Filtering
 

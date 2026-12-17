@@ -11,6 +11,7 @@ import { AUDIT_ACTIONS, writeAudit } from "../audit";
 import { auditAuthzDenied, canEditBoardContent, getListAccess } from "../access";
 import { prisma } from "../db";
 import { toCardDto, toListDto } from "../dto";
+import { cardInclude } from "../dto";
 import { sendError, sendValidationError } from "../http";
 import { rankBetween, resolveInsertNeighbours, resolveMoveNeighbours, sortByRank } from "../rank";
 import { requireAuth } from "../auth/middleware";
@@ -205,6 +206,7 @@ export function createListsRouter(config: AppConfig): Router {
         dueDate: parsed.data.dueDate ? new Date(parsed.data.dueDate) : null,
         rank: rankBetween(neighbours.prevRank, neighbours.nextRank),
       },
+      include: cardInclude,
     });
 
     await writeAudit({
