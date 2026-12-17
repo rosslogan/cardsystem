@@ -30,12 +30,18 @@ COPY apps/api ./apps/api
 
 RUN npm run build -w @cardsystem/shared \
  && npm run prisma:generate -w @cardsystem/api \
- && npm run build -w @cardsystem/api
+ && npm run build -w @cardsystem/api \
+ && npm prune --omit=dev
+
+# `prisma` is a production dependency (see apps/api/package.json) so the CLI
+# survives the prune and stays available for `prisma migrate deploy` at startup,
+# while test/build tooling (vitest, vite, esbuild, tinypool, ...) is dropped.
 
 # ---- runtime stage ---------------------------------------------------------
 FROM node:20-slim AS runtime
 WORKDIR /app
 ENV NODE_ENV=production PORT=3001
+# Runtime deps only: the pruned node_modules comes from the build stage.
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends openssl ca-certificates \

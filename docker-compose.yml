@@ -11,12 +11,15 @@ services:
     container_name: cardsystem-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_USER: cardsystem
-      POSTGRES_PASSWORD: cardsystem
-      POSTGRES_DB: cardsystem
+      POSTGRES_USER: ${POSTGRES_USER:-cardsystem}
+      # Required: no shared/literal credential ships in the repository. Set it in
+      # `.env` (see .env.example) or export it before running compose.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set (see .env.example)}
+      POSTGRES_DB: ${POSTGRES_DB:-cardsystem}
     ports:
       # Host 55432 -> container 5432. Chosen to avoid a host Postgres on 5432.
-      - "55432:5432"
+      # Bound to loopback so the database is not reachable off-host.
+      - "127.0.0.1:${POSTGRES_PORT:-55432}:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -38,12 +41,19 @@ services:
     environment:
       NODE_ENV: production
       PORT: "3001"
-      DATABASE_URL: "postgresql://cardsystem:cardsystem@postgres:5432/cardsystem?schema=public"
+      DATABASE_URL: "postgresql://${POSTGRES_USER:-cardsystem}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set (see .env.example)}@postgres:5432/${POSTGRES_DB:-cardsystem}?schema=public"
       SESSION_IDLE_TIMEOUT_MINUTES: "30"
       ALLOW_PUBLIC_REGISTRATION: "false"
       STORAGE_PROVIDER: "local"
       LOCAL_STORAGE_PATH: "/app/uploads"
       CORS_ORIGIN: "http://localhost:8080"
+      # Trust only loopback peers by default; set an exact hop count or proxy
+      # address range when running behind a reverse proxy.
+      TRUST_PROXY: ${TRUST_PROXY:-loopback}
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
+      AUTH_RATE_LIMIT_WINDOW_SECONDS: ${AUTH_RATE_LIMIT_WINDOW_SECONDS:-300}
+      AUTH_RATE_LIMIT_MAX: ${AUTH_RATE_LIMIT_MAX:-20}
+      SSO_RATE_LIMIT_MAX: ${SSO_RATE_LIMIT_MAX:-30}
     # Apply migrations before serving so a fresh stack is usable immediately.
     command:
       - sh
@@ -54,7 +64,9 @@ services:
     volumes:
       - uploads-data:/app/uploads
     ports:
-      - "3001:3001"
+      # Bound to loopback: the API is reached through the web layer; publish on
+      # a wider interface only behind a TLS-terminating proxy.
+      - "127.0.0.1:${API_PORT:-3001}:3001"
     healthcheck:
       test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3001/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
       interval: 10s
@@ -71,7 +83,7 @@ services:
     depends_on:
       - api
     ports:
-      - "8080:80"
+      - "127.0.0.1:${WEB_PORT:-8080}:80"
 
 volumes:
   postgres-data:

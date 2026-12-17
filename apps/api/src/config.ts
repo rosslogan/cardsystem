@@ -74,6 +74,19 @@ const EnvSchema = z.object({
     .transform((value) => value === "true"),
   /** Lifetime of a pending SSO authorization flow. */
   SSO_FLOW_TTL_SECONDS: z.coerce.number().int().positive().default(600),
+  /** SSO flow store backend. `memory` is single-node only. */
+  SSO_FLOW_STORE: z.enum(["memory"]).default("memory"),
+  // --- Edge hardening ----------------------------------------------------
+  /** Express `trust proxy` value: "loopback" (default), "false", a hop count,
+   *  or a comma-separated list of trusted proxy addresses/CIDRs. */
+  TRUST_PROXY: z.string().default("loopback"),
+  RATE_LIMIT_ENABLED: z
+    .enum(["true", "false"])
+    .default("true")
+    .transform((value) => value === "true"),
+  AUTH_RATE_LIMIT_WINDOW_SECONDS: z.coerce.number().int().positive().default(300),
+  AUTH_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(20),
+  SSO_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(30),
 });
 
 export type AppConfig = z.infer<typeof EnvSchema> & {
@@ -84,7 +97,19 @@ export type AppConfig = z.infer<typeof EnvSchema> & {
   entraGroupRoleMap: EntraGroupRoleRule[];
   /** Origin the SSO callback redirects back to. */
   webAppUrl: string;
+  /** Parsed `trust proxy` setting passed to Express. */
+  trustProxy: boolean | number | string;
 };
+
+/** Translate the configured trust-proxy string into an Express value. */
+export function parseTrustProxy(value: string): boolean | number | string {
+  const trimmed = value.trim();
+  if (trimmed === "true") return true;
+  if (trimmed === "false") return false;
+  if (/^\d+$/.test(trimmed)) return Number(trimmed);
+  // Express also accepts "loopback", "linklocal", "uniquelocal" and lists.
+  return trimmed;
+}
 
 export function loadConfig(env?: NodeJS.ProcessEnv): AppConfig {
   if (env === undefined) {
@@ -154,5 +179,6 @@ export function loadConfig(env?: NodeJS.ProcessEnv): AppConfig {
     entra,
     entraGroupRoleMap,
     webAppUrl: corsOrigins[0] ?? "http://localhost:5173",
+    trustProxy: parseTrustProxy(parsed.data.TRUST_PROXY),
   };
 }

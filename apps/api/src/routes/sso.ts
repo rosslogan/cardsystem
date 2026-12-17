@@ -6,7 +6,13 @@ import { prisma } from "../db";
 import { logger } from "../logger";
 import { SESSION_COOKIE_NAME, sessionCookieOptions } from "../auth/cookies";
 import { createSession } from "../auth/sessions";
-import { consumeSsoFlow, startSsoFlow, type EntraClaims, type OidcTokenBoundary } from "../oidc";
+import {
+  defaultSsoFlowStore,
+  type EntraClaims,
+  type OidcTokenBoundary,
+  type SsoFlowStore,
+} from "../oidc";
+import { authRateLimiter } from "../rateLimit";
 import { sendError } from "../http";
 
 /**
@@ -95,7 +101,11 @@ async function applyGroupRoleMap(
   return applied;
 }
 
-export function createSsoRouter(config: AppConfig, boundary: OidcTokenBoundary | null): Router {
+export function createSsoRouter(
+  config: AppConfig,
+  boundary: OidcTokenBoundary | null,
+  flows: SsoFlowStore = defaultSsoFlowStore(),
+): Router {
   const router = Router();
   const cookieMaxAgeMs = config.SESSION_ABSOLUTE_TTL_MINUTES * 60_000;
   const fail = (res: Response, reason: string): void => {
@@ -114,19 +124,23 @@ export function createSsoRouter(config: AppConfig, boundary: OidcTokenBoundary |
   };
 
   // Step 1: redirect the browser to Entra with state, nonce and PKCE challenge.
-  router.get("/entra/start", (_req: Request, res: Response) => {
-    if (!config.entra || !boundary) {
-      sendError(res, 404, "sso_not_configured");
-      return;
-    }
-    const flow = startSsoFlow(config.SSO_FLOW_TTL_SECONDS);
-    const authorizeUrl = boundary.buildAuthorizeUrl({
-      state: flow.state,
-      nonce: flow.nonce,
-      codeChallenge: flow.codeChallenge,
-    });
-    res.redirect(302, authorizeUrl);
-  });
+  router.get(
+    "/entra/start",
+    authRateLimiter(config, "auth:sso:start", { max: config.SSO_RATE_LIMIT_MAX }),
+    (_req: Request, res: Response) => {
+      if (!config.entra || !boundary) {
+        sendError(res, 404, "sso_not_configured");
+        return;
+      }
+      const flow = flows.start(config.SSO_FLOW_TTL_SECONDS);
+      const authorizeUrl = boundary.buildAuthorizeUrl({
+        state: flow.state,
+        nonce: flow.nonce,
+        codeChallenge: flow.codeChallenge,
+      });
+      res.redirect(302, authorizeUrl);
+    },
+  );
 
   // Step 2: validate state, exchange the code and issue the session cookie.
   router.get("/entra/callback", async (req: Request, res: Response) => {
@@ -144,7 +158,7 @@ export function createSsoRouter(config: AppConfig, boundary: OidcTokenBoundary |
       return;
     }
 
-    const flow = consumeSsoFlow(state);
+    const flow = flows.consume(state);
     if (!flow) {
       await auditFailure(req, "invalid_state");
       fail(res, "invalid_state");

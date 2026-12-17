@@ -45,43 +45,89 @@ interface FlowRecord {
   expiresAt: number;
 }
 
-/**
- * Short-lived, single-use authorization flows.
- *
- * Held server-side (in memory) with a TTL; consuming a state deletes it, which
- * is what makes a replayed callback fail. A multi-instance deployment would
- * move this to shared storage.
- */
-const flows = new Map<string, FlowRecord>();
-
-export function startSsoFlow(ttlSeconds: number): {
+export interface SsoFlowStart {
   state: string;
   nonce: string;
   codeChallenge: string;
-} {
-  const now = Date.now();
-  for (const [key, record] of [...flows]) {
-    if (record.expiresAt <= now) flows.delete(key);
-  }
-
-  const { verifier, challenge } = createPkcePair();
-  const state = randomBytes(24).toString("base64url");
-  const nonce = randomBytes(16).toString("base64url");
-  flows.set(state, { state, nonce, verifier, expiresAt: now + ttlSeconds * 1000 });
-  return { state, nonce, codeChallenge: challenge };
 }
 
-/** Consume a flow: returns the record once, then it is gone (replay-safe). */
+/** Pluggable storage for pending SSO authorization flows. */
+export interface SsoFlowStore {
+  start(ttlSeconds: number): SsoFlowStart;
+  /** Consume a flow: returns the record once, then it is gone (replay-safe). */
+  consume(state: string): Omit<FlowRecord, "expiresAt"> | null;
+  reset(): void;
+}
+
+/**
+ * Single-node store.
+ *
+ * SUFFICIENT FOR ONE PROCESS ONLY: a multi-instance deployment must supply a
+ * shared implementation (Redis/Postgres) so that the callback can be handled by
+ * any replica; see `createSsoFlowStore`.
+ */
+export class InMemorySsoFlowStore implements SsoFlowStore {
+  private readonly flows = new Map<string, FlowRecord>();
+
+  start(ttlSeconds: number): SsoFlowStart {
+    const now = Date.now();
+    for (const [key, record] of [...this.flows]) {
+      if (record.expiresAt <= now) this.flows.delete(key);
+    }
+
+    const { verifier, challenge } = createPkcePair();
+    const state = randomBytes(24).toString("base64url");
+    const nonce = randomBytes(16).toString("base64url");
+    this.flows.set(state, { state, nonce, verifier, expiresAt: now + ttlSeconds * 1000 });
+    return { state, nonce, codeChallenge: challenge };
+  }
+
+  consume(state: string): Omit<FlowRecord, "expiresAt"> | null {
+    const record = this.flows.get(state);
+    if (!record) return null;
+    this.flows.delete(state);
+    if (record.expiresAt <= Date.now()) return null;
+    return { state: record.state, nonce: record.nonce, verifier: record.verifier };
+  }
+
+  reset(): void {
+    this.flows.clear();
+  }
+}
+
+let singletonStore: SsoFlowStore | null = null;
+
+/** The process-wide default store (also used by the module-level helpers). */
+export function defaultSsoFlowStore(): SsoFlowStore {
+  if (!singletonStore) singletonStore = new InMemorySsoFlowStore();
+  return singletonStore;
+}
+
+/**
+ * Select the flow store for the configured backend. `memory` is the only
+ * implemented backend; a shared store would be returned here for multi-node
+ * deployments, and an unknown value fails fast instead of silently degrading.
+ */
+export function createSsoFlowStore(config: AppConfig): SsoFlowStore {
+  if (config.SSO_FLOW_STORE !== "memory") {
+    throw new Error(
+      `SSO_FLOW_STORE=${config.SSO_FLOW_STORE} is not implemented; add a shared store in oidc.ts`,
+    );
+  }
+  return defaultSsoFlowStore();
+}
+
+/** Convenience wrappers over the default store (used by tests and routes). */
+export function startSsoFlow(ttlSeconds: number): SsoFlowStart {
+  return defaultSsoFlowStore().start(ttlSeconds);
+}
+
 export function consumeSsoFlow(state: string): Omit<FlowRecord, "expiresAt"> | null {
-  const record = flows.get(state);
-  if (!record) return null;
-  flows.delete(state);
-  if (record.expiresAt <= Date.now()) return null;
-  return { state: record.state, nonce: record.nonce, verifier: record.verifier };
+  return defaultSsoFlowStore().consume(state);
 }
 
 export function resetSsoFlows(): void {
-  flows.clear();
+  defaultSsoFlowStore().reset();
 }
 
 /** Production boundary: real Entra endpoints, verified with the tenant JWKS. */

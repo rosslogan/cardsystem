@@ -9,10 +9,23 @@ import { prisma } from "../db";
 import { clearSessionCookieOptions, readSessionCookie, SESSION_COOKIE_NAME, sessionCookieOptions } from "../auth/cookies";
 import { requireAuth } from "../auth/middleware";
 import { hashPassword, verifyPassword } from "../auth/password";
+import { authRateLimiter } from "../rateLimit";
+import { randomBytes } from "node:crypto";
 import { createSession, resolveSession, revokeSession } from "../auth/sessions";
 import type { User } from "@prisma/client";
 
 const SESSION_ABSOLUTE_TTL_MS = (minutes: number): number => minutes * 60_000;
+
+/**
+ * Cached hash used only to keep failed logins as slow as successful ones:
+ * unknown accounts still pay a bcrypt comparison, so response latency does not
+ * reveal whether an email exists. Never a real credential.
+ */
+let dummyHashPromise: Promise<string> | null = null;
+async function dummyPasswordHash(): Promise<string> {
+  if (!dummyHashPromise) dummyHashPromise = hashPassword(randomBytes(16).toString("hex"));
+  return dummyHashPromise;
+}
 
 function toAuthUser(user: User): AuthSuccessResponse["user"] {
   return {
@@ -52,7 +65,7 @@ export function createAuthRouter(config: AppConfig): Router {
     res.status(200).json(body);
   });
 
-  router.post("/register", async (req: Request, res: Response) => {
+  router.post("/register", authRateLimiter(config, "auth:register", { max: config.AUTH_RATE_LIMIT_MAX }), async (req: Request, res: Response) => {
     if (config.DISABLE_LOCAL_LOGIN) {
       res.status(403).json({ error: "local_login_disabled" });
       return;
@@ -104,7 +117,16 @@ export function createAuthRouter(config: AppConfig): Router {
     res.status(201).json(body);
   });
 
-  router.post("/login", async (req: Request, res: Response) => {
+  router.post(
+    "/login",
+    // Per-IP bucket (spraying) plus per-account bucket (stuffing); the account
+    // key is the submitted email, hashed before use.
+    authRateLimiter(config, "auth:login:ip", { max: config.AUTH_RATE_LIMIT_MAX }),
+    authRateLimiter(config, "auth:login:account", {
+      max: config.AUTH_RATE_LIMIT_MAX,
+      keyExtra: (req) => (typeof req.body?.email === "string" ? req.body.email : undefined),
+    }),
+    async (req: Request, res: Response) => {
     if (config.DISABLE_LOCAL_LOGIN) {
       res.status(403).json({ error: "local_login_disabled" });
       return;
@@ -123,9 +145,13 @@ export function createAuthRouter(config: AppConfig): Router {
     // password hash may sign in locally - including a user who also linked an
     // SSO identity, so linking never removes working credentials.
     const canLoginLocally = Boolean(user && user.passwordHash);
-    const passwordOk = canLoginLocally
-      ? await verifyPassword(parsed.data.password, user!.passwordHash!)
-      : false;
+    let passwordOk = false;
+    if (canLoginLocally) {
+      passwordOk = await verifyPassword(parsed.data.password, user!.passwordHash!);
+    } else {
+      // Equalize timing with the success path (see dummyPasswordHash).
+      await verifyPassword(parsed.data.password, await dummyPasswordHash());
+    }
 
     if (!user || !canLoginLocally || !passwordOk) {
       await writeAudit({

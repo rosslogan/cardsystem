@@ -181,8 +181,12 @@ test("two contexts see live card, move, edit and presence updates", async ({ bro
 
     await test.step("B resyncs after a disconnect", async () => {
       await contextB.setOffline(true);
-      // The client notices the dropped socket and reports itself offline.
-      await expect(pageB.getByTestId("board-connection")).toContainText("offline");
+      // The client notices the dropped socket and reports itself offline. Socket
+      // IO only detects a dead transport after its ping timeout (~45s), so this
+      // one assertion needs a longer window than the default 15s.
+      await expect(pageB.getByTestId("board-connection")).toContainText("offline", {
+        timeout: 60_000,
+      });
 
       await addCard(pageA, LIST_TODO, "Created while B was offline");
       await expect(cardInList(pageB, LIST_TODO, "Created while B was offline")).toHaveCount(0);

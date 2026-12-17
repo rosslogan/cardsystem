@@ -15,11 +15,13 @@ import { createNotificationsRouter } from "./routes/notifications";
 import { createAttachmentsRouter } from "./routes/attachments";
 import { createStorageProvider } from "./storage";
 import { createSsoRouter } from "./routes/sso";
-import { createOidcBoundary, type OidcTokenBoundary } from "./oidc";
+import { createOidcBoundary, createSsoFlowStore, type OidcTokenBoundary, type SsoFlowStore } from "./oidc";
 
 export interface AppDependencies {
   /** Inject the OIDC boundary so tests run offline and deterministically. */
   oidc?: OidcTokenBoundary | null;
+  /** Inject the SSO flow store (shared store for multi-instance deployments). */
+  ssoFlowStore?: SsoFlowStore;
 }
 import { createLabelsRouter } from "./routes/labels";
 import { createChecklistsRouter, createChecklistItemsRouter } from "./routes/checklists";
@@ -38,9 +40,13 @@ export function createApp(config: AppConfig, deps: AppDependencies = {}): Expres
   // OIDC boundary: injectable; defaults to the real Entra implementation when
   // SSO is configured.
   const oidc = deps.oidc !== undefined ? deps.oidc : createOidcBoundary(config);
+  // SSO flow store: in-memory by default; inject a shared store for multi-node.
+  const ssoFlows = deps.ssoFlowStore ?? createSsoFlowStore(config);
 
   app.disable("x-powered-by");
-  app.set("trust proxy", true);
+  // Reverse-proxy trust is explicit and configurable, defaulting to loopback so
+  // a directly exposed API cannot be fed spoofed forwarding headers.
+  app.set("trust proxy", config.trustProxy);
 
   app.use(helmet());
   app.use(
@@ -77,7 +83,7 @@ export function createApp(config: AppConfig, deps: AppDependencies = {}): Expres
 
   app.use("/api/health", healthRouter);
   app.use("/api/auth", createAuthRouter(config));
-  app.use("/api/auth/sso", createSsoRouter(config, oidc));
+  app.use("/api/auth/sso", createSsoRouter(config, oidc, ssoFlows));
   app.use("/api/workspaces", createWorkspacesRouter(config));
   app.use("/api/boards", createBoardsRouter(config));
   app.use("/api/lists", createListsRouter(config));

@@ -1,13 +1,14 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
-import { dirname } from "node:path";
+import { createServer, createConnection } from "node:net";
+import { randomBytes } from "node:crypto";
+import { dirname, resolve } from "node:path";
 import { PrismaClient } from "@prisma/client";
 import {
   COMPOSE_BIN,
   E2E_API_PORT,
+  buildE2eDbUrl,
   E2E_DB_NAME,
-  E2E_DB_URL,
   E2E_STATE_FILE,
   E2E_WEB_PORT,
   PRISMA_BIN,
@@ -104,14 +105,42 @@ async function waitForPostgres(timeoutMs = 90_000): Promise<void> {
       ["docker", "inspect", "--format", "{{.State.Health.Status}}", "cardsystem-postgres"],
       { cwd: REPO_ROOT, encoding: "utf8" },
     );
-    if ((result.stdout ?? "").trim() === "healthy") return;
+    if ((result.stdout ?? "").trim() === "healthy") break;
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }
-  throw new Error("timed out waiting for the postgres container to become healthy");
+  if (Date.now() >= deadline) {
+    throw new Error("timed out waiting for the postgres container to become healthy");
+  }
+  // The container healthcheck can report healthy while the postgres entrypoint
+  // is still in its initialisation phase (temporary socket-only server), so also
+  // wait until the published TCP port accepts connections.
+  const host = "127.0.0.1";
+  const port = Number(process.env.POSTGRES_PORT ?? "55432");
+  const tcpDeadline = Date.now() + timeoutMs;
+  while (Date.now() < tcpDeadline) {
+    const reachable = await new Promise<boolean>((resolve) => {
+      const socket = createConnection({ host, port });
+      socket.once("connect", () => {
+        socket.destroy();
+        resolve(true);
+      });
+      socket.once("error", () => {
+        socket.destroy();
+        resolve(false);
+      });
+      socket.setTimeout(2000, () => {
+        socket.destroy();
+        resolve(false);
+      });
+    });
+    if (reachable) return;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  throw new Error(`postgres TCP port ${host}:${port} never became reachable`);
 }
 
-async function ensureDatabase(): Promise<void> {
-  const adminUrl = new URL(E2E_DB_URL);
+async function ensureDatabase(testUrl: string): Promise<void> {
+  const adminUrl = new URL(testUrl);
   adminUrl.pathname = "/postgres";
   adminUrl.search = "schema=public";
 
@@ -130,6 +159,13 @@ async function ensureDatabase(): Promise<void> {
 }
 
 export default async function globalSetup(): Promise<void> {
+  // A throwaway database password for this run unless the operator pinned one.
+  // It is handed to docker compose (POSTGRES_PASSWORD) and used in the DSNs, so
+  // no shared credential is checked into the repository.
+  const postgresPassword = process.env.POSTGRES_PASSWORD ?? randomBytes(18).toString("base64url");
+  process.env.POSTGRES_PASSWORD = postgresPassword;
+  const e2eDbUrl = buildE2eDbUrl(postgresPassword);
+
   const apiPort = await findFreePort(E2E_API_PORT);
   const webPort = await findFreePort(E2E_WEB_PORT);
   const apiUrl = `http://127.0.0.1:${apiPort}`;
@@ -142,7 +178,7 @@ export default async function globalSetup(): Promise<void> {
     // browser will not store the session cookie.
     COOKIE_SECURE: "false",
     PORT: String(apiPort),
-    DATABASE_URL: E2E_DB_URL,
+    DATABASE_URL: e2eDbUrl,
     ALLOW_PUBLIC_REGISTRATION: "true",
     SESSION_IDLE_TIMEOUT_MINUTES: "30",
     CORS_ORIGIN: baseUrl,
@@ -150,14 +186,28 @@ export default async function globalSetup(): Promise<void> {
   };
 
   // 1. Postgres (compose file + the git-ignored compose binary inside the repo).
-  run("sudo", [COMPOSE_BIN, "-f", "docker-compose.yml", "up", "-d", "postgres"]);
+  // `sudo` strips the environment, so the generated credential is passed through
+  // an explicit --env-file instead of relying on the shell environment.
+  const composeEnvFile = resolve(REPO_ROOT, ".e2e", "compose.env");
+  mkdirSync(dirname(composeEnvFile), { recursive: true });
+  writeFileSync(composeEnvFile, `POSTGRES_PASSWORD=${postgresPassword}\n`);
+  run("sudo", [
+    COMPOSE_BIN,
+    "--env-file",
+    composeEnvFile,
+    "-f",
+    "docker-compose.yml",
+    "up",
+    "-d",
+    "postgres",
+  ]);
   await waitForPostgres();
 
   // 2. Fresh schema for the run.
-  await ensureDatabase();
+  await ensureDatabase(e2eDbUrl);
   run(PRISMA_BIN, ["migrate", "deploy"], {
     cwd: `${REPO_ROOT}/apps/api`,
-    env: { ...process.env, DATABASE_URL: E2E_DB_URL },
+    env: { ...process.env, DATABASE_URL: e2eDbUrl },
   });
 
   // 3. API (built output); identified by the health payload.
