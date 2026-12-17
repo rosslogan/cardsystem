@@ -3,6 +3,7 @@ import {
   BoardFilterSchema,
   CreateBoardSchema,
   CreateListSchema,
+  SOCKET_EVENTS,
   UpdateBoardSchema,
   type BoardDetailResponse,
   type BoardMemberResponse,
@@ -19,6 +20,7 @@ import { sendError, sendValidationError } from "../http";
 import { rankBetween, resolveInsertNeighbours, sortByRank } from "../rank";
 import { matchesFilter, resolveFilter, scopeOnlyFilter } from "../filter";
 import { createBoardLabelsRouter } from "./labels";
+import { emitToBoard } from "../realtime";
 import { requireAuth } from "../auth/middleware";
 
 export function createBoardsRouter(config: AppConfig): Router {
@@ -201,6 +203,12 @@ export function createBoardsRouter(config: AppConfig): Router {
       metadataJson: { boardId },
     });
 
+    // Broadcast only after the transaction above has committed.
+    emitToBoard(boardId, SOCKET_EVENTS.listCreated, {
+      boardId,
+      list: toListDto(list),
+    });
+
     const body: ListResponse = { list: toListDto(list) };
     res.status(201).json(body);
   });
@@ -242,6 +250,10 @@ export function createBoardsRouter(config: AppConfig): Router {
       entityId: boardId,
       ipAddress: req.ip ?? null,
       metadataJson: null,
+    });
+
+    emitToBoard(boardId, SOCKET_EVENTS.boardUpdated, {
+      board: toBoardDto(updated, access.effectiveBoardRole),
     });
 
     const body: BoardResponse = {

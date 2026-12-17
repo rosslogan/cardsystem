@@ -1,0 +1,152 @@
+import { z } from "zod";
+import {
+  BoardSchema,
+  CardDtoSchema,
+  IdSchema,
+  LabelDtoSchema,
+  ListDtoSchema,
+} from "./schemas";
+
+/**
+ * Socket.IO contract shared by the API and the web client.
+ *
+ * Rooms are named `board:<boardId>`. Clients join a room only after the server
+ * has verified board read access, and the server broadcasts strictly after the
+ * corresponding PostgreSQL mutation has committed.
+ */
+
+export const SOCKET_EVENTS = {
+  /** client -> server */
+  boardJoin: "board:join",
+  boardLeave: "board:leave",
+  /** server -> client */
+  boardError: "board:error",
+  boardUpdated: "board.updated",
+  listCreated: "list.created",
+  listUpdated: "list.updated",
+  listArchived: "list.archived",
+  listMoved: "list.moved",
+  cardCreated: "card.created",
+  cardUpdated: "card.updated",
+  cardArchived: "card.archived",
+  cardMoved: "card.moved",
+  cardAssigneeUpdated: "card.assignee.updated",
+  cardLabelUpdated: "card.label.updated",
+  checklistUpdated: "checklist.updated",
+  labelCreated: "label.created",
+  labelUpdated: "label.updated",
+  labelDeleted: "label.deleted",
+} as const;
+
+export type SocketEventName = (typeof SOCKET_EVENTS)[keyof typeof SOCKET_EVENTS];
+
+/** Events a client may subscribe to for board reconciliation. */
+export const BOARD_BROADCAST_EVENTS = [
+  SOCKET_EVENTS.boardUpdated,
+  SOCKET_EVENTS.listCreated,
+  SOCKET_EVENTS.listUpdated,
+  SOCKET_EVENTS.listArchived,
+  SOCKET_EVENTS.listMoved,
+  SOCKET_EVENTS.cardCreated,
+  SOCKET_EVENTS.cardUpdated,
+  SOCKET_EVENTS.cardArchived,
+  SOCKET_EVENTS.cardMoved,
+  SOCKET_EVENTS.cardAssigneeUpdated,
+  SOCKET_EVENTS.cardLabelUpdated,
+  SOCKET_EVENTS.checklistUpdated,
+  SOCKET_EVENTS.labelCreated,
+  SOCKET_EVENTS.labelUpdated,
+  SOCKET_EVENTS.labelDeleted,
+] as const;
+
+export const boardRoomId = (boardId: string): string => `board:${boardId}`;
+
+// ---------------------------------------------------------------------------
+// Payloads
+// ---------------------------------------------------------------------------
+
+export const BoardJoinSchema = z.object({ boardId: IdSchema });
+export type BoardJoinInput = z.infer<typeof BoardJoinSchema>;
+
+export const BoardLeaveSchema = z.object({ boardId: IdSchema });
+export type BoardLeaveInput = z.infer<typeof BoardLeaveSchema>;
+
+export const BoardJoinAckSchema = z.object({
+  ok: z.boolean(),
+  boardId: IdSchema.optional(),
+  error: z.string().optional(),
+});
+export type BoardJoinAck = z.infer<typeof BoardJoinAckSchema>;
+
+/** Server -> client error event (membership/auth/validation failures). */
+export const SocketErrorPayloadSchema = z.object({
+  code: z.enum([
+    "unauthenticated",
+    "session_expired",
+    "invalid_payload",
+    "board_not_found",
+    "forbidden",
+  ]),
+  message: z.string(),
+});
+export type SocketErrorPayload = z.infer<typeof SocketErrorPayloadSchema>;
+
+export const BoardUpdatedPayloadSchema = z.object({ board: BoardSchema });
+export type BoardUpdatedPayload = z.infer<typeof BoardUpdatedPayloadSchema>;
+
+export const ListEventPayloadSchema = z.object({ boardId: IdSchema, list: ListDtoSchema });
+export type ListEventPayload = z.infer<typeof ListEventPayloadSchema>;
+
+export const CardEventPayloadSchema = z.object({ boardId: IdSchema, card: CardDtoSchema });
+export type CardEventPayload = z.infer<typeof CardEventPayloadSchema>;
+
+export const LabelEventPayloadSchema = z.object({
+  boardId: IdSchema,
+  labelId: IdSchema,
+  label: LabelDtoSchema.nullable(),
+});
+export type LabelEventPayload = z.infer<typeof LabelEventPayloadSchema>;
+
+/** Payload type for each broadcast event name. */
+export interface SocketEventPayloadMap {
+  [SOCKET_EVENTS.boardUpdated]: BoardUpdatedPayload;
+  [SOCKET_EVENTS.listCreated]: ListEventPayload;
+  [SOCKET_EVENTS.listUpdated]: ListEventPayload;
+  [SOCKET_EVENTS.listArchived]: ListEventPayload;
+  [SOCKET_EVENTS.listMoved]: ListEventPayload;
+  [SOCKET_EVENTS.cardCreated]: CardEventPayload;
+  [SOCKET_EVENTS.cardUpdated]: CardEventPayload;
+  [SOCKET_EVENTS.cardArchived]: CardEventPayload;
+  [SOCKET_EVENTS.cardMoved]: CardEventPayload;
+  [SOCKET_EVENTS.cardAssigneeUpdated]: CardEventPayload;
+  [SOCKET_EVENTS.cardLabelUpdated]: CardEventPayload;
+  [SOCKET_EVENTS.checklistUpdated]: CardEventPayload;
+  [SOCKET_EVENTS.labelCreated]: LabelEventPayload;
+  [SOCKET_EVENTS.labelUpdated]: LabelEventPayload;
+  [SOCKET_EVENTS.labelDeleted]: LabelEventPayload;
+}
+
+/** Payload schema for each broadcast event name (for client-side validation). */
+export const SOCKET_EVENT_PAYLOAD_SCHEMAS: Record<SocketEventName, z.ZodTypeAny> = {
+  [SOCKET_EVENTS.boardJoin]: BoardJoinSchema,
+  [SOCKET_EVENTS.boardLeave]: BoardLeaveSchema,
+  [SOCKET_EVENTS.boardError]: SocketErrorPayloadSchema,
+  [SOCKET_EVENTS.boardUpdated]: BoardUpdatedPayloadSchema,
+  [SOCKET_EVENTS.listCreated]: ListEventPayloadSchema,
+  [SOCKET_EVENTS.listUpdated]: ListEventPayloadSchema,
+  [SOCKET_EVENTS.listArchived]: ListEventPayloadSchema,
+  [SOCKET_EVENTS.listMoved]: ListEventPayloadSchema,
+  [SOCKET_EVENTS.cardCreated]: CardEventPayloadSchema,
+  [SOCKET_EVENTS.cardUpdated]: CardEventPayloadSchema,
+  [SOCKET_EVENTS.cardArchived]: CardEventPayloadSchema,
+  [SOCKET_EVENTS.cardMoved]: CardEventPayloadSchema,
+  [SOCKET_EVENTS.cardAssigneeUpdated]: CardEventPayloadSchema,
+  [SOCKET_EVENTS.cardLabelUpdated]: CardEventPayloadSchema,
+  [SOCKET_EVENTS.checklistUpdated]: CardEventPayloadSchema,
+  [SOCKET_EVENTS.labelCreated]: LabelEventPayloadSchema,
+  [SOCKET_EVENTS.labelUpdated]: LabelEventPayloadSchema,
+  [SOCKET_EVENTS.labelDeleted]: LabelEventPayloadSchema,
+};
+
+/** Broadcast event names (everything except join/leave and the error event). */
+export type BoardBroadcastEventName = keyof SocketEventPayloadMap;

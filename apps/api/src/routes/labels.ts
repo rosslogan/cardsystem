@@ -1,6 +1,7 @@
 import {
   CardLabelToggleSchema,
   CreateLabelSchema,
+  SOCKET_EVENTS,
   UpdateLabelSchema,
   type CardResponse,
   type LabelListResponse,
@@ -15,6 +16,7 @@ import { prisma } from "../db";
 import { cardInclude, toCardDto, toLabelDto } from "../dto";
 import { sendError, sendValidationError } from "../http";
 import { requireAuth } from "../auth/middleware";
+import { emitToBoard } from "../realtime";
 
 export function createLabelsRouter(config: AppConfig): Router {
   const router = Router();
@@ -62,6 +64,12 @@ export function createLabelsRouter(config: AppConfig): Router {
       metadataJson: { boardId: access.board.id },
     });
 
+    emitToBoard(access.board.id, SOCKET_EVENTS.labelUpdated, {
+      boardId: access.board.id,
+      labelId,
+      label: toLabelDto(updated),
+    });
+
     const body: LabelResponse = { label: toLabelDto(updated) };
     res.status(200).json(body);
   });
@@ -93,6 +101,12 @@ export function createLabelsRouter(config: AppConfig): Router {
       entityId: labelId,
       ipAddress: req.ip ?? null,
       metadataJson: { boardId: access.board.id },
+    });
+
+    emitToBoard(access.board.id, SOCKET_EVENTS.labelDeleted, {
+      boardId: access.board.id,
+      labelId,
+      label: null,
     });
 
     const body: OkResponse = { ok: true };
@@ -167,6 +181,12 @@ export function createBoardLabelsRouter(config: AppConfig): Router {
       metadataJson: { boardId, color: parsed.data.color },
     });
 
+    emitToBoard(boardId, SOCKET_EVENTS.labelCreated, {
+      boardId,
+      labelId: label.id,
+      label: toLabelDto(label),
+    });
+
     const body: LabelResponse = { label: toLabelDto(label) };
     res.status(201).json(body);
   });
@@ -232,6 +252,10 @@ export function createCardLabelsRouter(config: AppConfig): Router {
 
     const card = await prisma.card.findUniqueOrThrow({ where: { id: cardId }, include: cardInclude });
     const body: CardResponse = { card: toCardDto(card) };
+    emitToBoard(access.board.id, SOCKET_EVENTS.cardLabelUpdated, {
+      boardId: access.board.id,
+      card: body.card,
+    });
     res.status(existing ? 200 : 201).json(body);
   });
 
@@ -275,6 +299,10 @@ export function createCardLabelsRouter(config: AppConfig): Router {
 
     const card = await prisma.card.findUniqueOrThrow({ where: { id: cardId }, include: cardInclude });
     const body: CardResponse = { card: toCardDto(card) };
+    emitToBoard(access.board.id, SOCKET_EVENTS.cardLabelUpdated, {
+      boardId: access.board.id,
+      card: body.card,
+    });
     res.status(200).json(body);
   });
 

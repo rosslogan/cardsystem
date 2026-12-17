@@ -23,7 +23,7 @@ implemented, verified, and committed.
 
 ## Epic 3 — Realtime
 
-- [ ] M3.0 — Socket.IO Board Rooms & Event Broadcasts
+- [x] M3.0 — Socket.IO Board Rooms & Event Broadcasts
 - [ ] M3.1 — Multi-User Presence, Resync & 2-Context Playwright E2E
 - [ ] M3.2 — MVP Docker Gate Run
 

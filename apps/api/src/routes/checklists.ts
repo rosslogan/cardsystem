@@ -1,6 +1,7 @@
 import {
   CreateChecklistItemSchema,
   CreateChecklistSchema,
+  SOCKET_EVENTS,
   UpdateChecklistItemSchema,
   UpdateChecklistSchema,
   type ChecklistItemResponse,
@@ -18,10 +19,21 @@ import {
   getChecklistItemAccess,
 } from "../access";
 import { prisma } from "../db";
-import { toChecklistDto, toChecklistItemDto } from "../dto";
+import { toChecklistDto, toChecklistItemDto, cardInclude, toCardDto } from "../dto";
 import { sendError, sendValidationError } from "../http";
 import { rankAtEnd, rankBetween, resolveInsertNeighbours, resolveMoveNeighbours, sortByRank } from "../rank";
 import { requireAuth } from "../auth/middleware";
+import { emitToBoard } from "../realtime";
+
+/**
+ * A checklist mutation changes the card's checklist state; broadcast the
+ * refreshed card so clients can reconcile. Runs after the write committed.
+ */
+async function emitCardChecklistUpdated(boardId: string, cardId: string): Promise<void> {
+  const card = await prisma.card.findUnique({ where: { id: cardId }, include: cardInclude });
+  if (!card) return;
+  emitToBoard(boardId, SOCKET_EVENTS.checklistUpdated, { boardId, card: toCardDto(card) });
+}
 
 /** POST /api/cards/:cardId/checklists (mounted with mergeParams). */
 export function createCardChecklistsRouter(config: AppConfig): Router {
@@ -68,6 +80,8 @@ export function createCardChecklistsRouter(config: AppConfig): Router {
       ipAddress: req.ip ?? null,
       metadataJson: { boardId: access.board.id, cardId },
     });
+
+    await emitCardChecklistUpdated(access.board.id, cardId);
 
     const body: ChecklistResponse = { checklist: toChecklistDto(checklist) };
     res.status(201).json(body);
@@ -121,6 +135,8 @@ export function createChecklistsRouter(config: AppConfig): Router {
       metadataJson: { boardId: access.board.id, cardId: access.checklist.cardId },
     });
 
+    await emitCardChecklistUpdated(access.board.id, access.checklist.cardId);
+
     const body: ChecklistResponse = { checklist: toChecklistDto(updated) };
     res.status(200).json(body);
   });
@@ -153,6 +169,8 @@ export function createChecklistsRouter(config: AppConfig): Router {
       ipAddress: req.ip ?? null,
       metadataJson: { boardId: access.board.id, cardId: access.checklist.cardId },
     });
+
+    await emitCardChecklistUpdated(access.board.id, access.checklist.cardId);
 
     const body: OkResponse = { ok: true };
     res.status(200).json(body);
@@ -211,6 +229,8 @@ export function createChecklistsRouter(config: AppConfig): Router {
       ipAddress: req.ip ?? null,
       metadataJson: { boardId: access.board.id, cardId: access.checklist.cardId, checklistId },
     });
+
+    await emitCardChecklistUpdated(access.board.id, access.checklist.cardId);
 
     const body: ChecklistItemResponse = { item: toChecklistItemDto(item) };
     res.status(201).json(body);
@@ -291,6 +311,8 @@ export function createChecklistItemsRouter(config: AppConfig): Router {
       },
     });
 
+    await emitCardChecklistUpdated(access.board.id, access.checklist.cardId);
+
     const body: ChecklistItemResponse = { item: toChecklistItemDto(updated) };
     res.status(200).json(body);
   });
@@ -327,6 +349,8 @@ export function createChecklistItemsRouter(config: AppConfig): Router {
         checklistId: access.checklist.id,
       },
     });
+
+    await emitCardChecklistUpdated(access.board.id, access.checklist.cardId);
 
     const body: OkResponse = { ok: true };
     res.status(200).json(body);

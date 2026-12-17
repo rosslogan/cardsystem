@@ -1,6 +1,7 @@
 import {
   CreateCardSchema,
   MoveListSchema,
+  SOCKET_EVENTS,
   UpdateListSchema,
   type CardResponse,
   type ListResponse,
@@ -15,6 +16,7 @@ import { cardInclude } from "../dto";
 import { sendError, sendValidationError } from "../http";
 import { rankBetween, resolveInsertNeighbours, resolveMoveNeighbours, sortByRank } from "../rank";
 import { requireAuth } from "../auth/middleware";
+import { emitToBoard } from "../realtime";
 
 export function createListsRouter(config: AppConfig): Router {
   const router = Router();
@@ -62,6 +64,13 @@ export function createListsRouter(config: AppConfig): Router {
       ipAddress: req.ip ?? null,
       metadataJson: { boardId: access.board.id, archived: updated.archivedAt !== null },
     });
+
+    // Broadcast only after the update has committed.
+    emitToBoard(
+      access.board.id,
+      wasArchivedByThisCall ? SOCKET_EVENTS.listArchived : SOCKET_EVENTS.listUpdated,
+      { boardId: access.board.id, list: toListDto(updated) },
+    );
 
     const body: ListResponse = { list: toListDto(updated) };
     res.status(200).json(body);
@@ -121,6 +130,11 @@ export function createListsRouter(config: AppConfig): Router {
       metadataJson: { boardId: access.list.boardId },
     });
 
+    emitToBoard(access.list.boardId, SOCKET_EVENTS.listMoved, {
+      boardId: access.list.boardId,
+      list: toListDto(updated),
+    });
+
     const body: ListResponse = { list: toListDto(updated) };
     res.status(200).json(body);
   });
@@ -156,6 +170,11 @@ export function createListsRouter(config: AppConfig): Router {
       entityId: listId,
       ipAddress: req.ip ?? null,
       metadataJson: { boardId: access.board.id },
+    });
+
+    emitToBoard(access.board.id, SOCKET_EVENTS.listArchived, {
+      boardId: access.board.id,
+      list: toListDto(updated),
     });
 
     const body: ListResponse = { list: toListDto(updated) };
@@ -216,6 +235,11 @@ export function createListsRouter(config: AppConfig): Router {
       entityId: card.id,
       ipAddress: req.ip ?? null,
       metadataJson: { boardId: access.board.id, listId },
+    });
+
+    emitToBoard(access.board.id, SOCKET_EVENTS.cardCreated, {
+      boardId: access.board.id,
+      card: toCardDto(card),
     });
 
     const body: CardResponse = { card: toCardDto(card) };

@@ -1,28 +1,18 @@
 import { createServer } from "node:http";
-import { Server as SocketIOServer } from "socket.io";
 import { loadConfig } from "./config";
 import { createApp } from "./app";
 import { logger, describeError } from "./logger";
 import { disconnectDatabase } from "./db";
+import { initRealtime } from "./realtime";
 
 async function main(): Promise<void> {
   const config = loadConfig();
   const app = createApp(config);
   const httpServer = createServer(app);
 
-  // Socket.IO gateway. Board-room event broadcasting lands in milestone M3.0;
-  // the transport is wired now so the contract is stable.
-  const io = new SocketIOServer(httpServer, {
-    path: "/socket.io",
-    cors: { origin: config.corsOrigins.length > 0 ? config.corsOrigins : false, credentials: true },
-  });
-
-  io.on("connection", (socket) => {
-    logger.debug("socket_connected", { socketId: socket.id });
-    socket.on("disconnect", (reason) => {
-      logger.debug("socket_disconnected", { socketId: socket.id, event: reason });
-    });
-  });
+  // Socket.IO gateway: session-cookie auth, board rooms and post-commit
+  // broadcasts (see realtime.ts).
+  const io = initRealtime(httpServer, config);
 
   await new Promise<void>((resolve) => {
     httpServer.listen(config.PORT, () => {

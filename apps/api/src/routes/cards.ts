@@ -1,6 +1,7 @@
 import {
   AssignCardUserSchema,
   MoveCardSchema,
+  SOCKET_EVENTS,
   UpdateCardSchema,
   type CardResponse,
 } from "@cardsystem/shared";
@@ -12,6 +13,7 @@ import { prisma } from "../db";
 import { cardInclude, toCardDto } from "../dto";
 import { sendError, sendValidationError } from "../http";
 import { rankBetween, resolveMoveNeighbours, sortByRank } from "../rank";
+import { emitToBoard } from "../realtime";
 import { requireAuth } from "../auth/middleware";
 import { createCardChecklistsRouter } from "./checklists";
 import { createCardLabelsRouter } from "./labels";
@@ -122,6 +124,12 @@ export function createCardsRouter(config: AppConfig): Router {
       },
     });
 
+    emitToBoard(
+      access.board.id,
+      !wasArchived && nowArchived ? SOCKET_EVENTS.cardArchived : SOCKET_EVENTS.cardUpdated,
+      { boardId: access.board.id, card: toCardDto(updated) },
+    );
+
     const body: CardResponse = { card: toCardDto(updated) };
     res.status(200).json(body);
   });
@@ -195,6 +203,11 @@ export function createCardsRouter(config: AppConfig): Router {
       metadataJson: { boardId: access.board.id, listId: targetListId },
     });
 
+    emitToBoard(access.board.id, SOCKET_EVENTS.cardMoved, {
+      boardId: access.board.id,
+      card: toCardDto(updated),
+    });
+
     const body: CardResponse = { card: toCardDto(updated) };
     res.status(200).json(body);
   });
@@ -266,6 +279,10 @@ export function createCardsRouter(config: AppConfig): Router {
 
     const card = await prisma.card.findUniqueOrThrow({ where: { id: cardId }, include: cardInclude });
     const body: CardResponse = { card: toCardDto(card) };
+    emitToBoard(access.board.id, SOCKET_EVENTS.cardAssigneeUpdated, {
+      boardId: access.board.id,
+      card: body.card,
+    });
     res.status(existing ? 200 : 201).json(body);
   });
 
@@ -313,6 +330,10 @@ export function createCardsRouter(config: AppConfig): Router {
 
     const card = await prisma.card.findUniqueOrThrow({ where: { id: cardId }, include: cardInclude });
     const body: CardResponse = { card: toCardDto(card) };
+    emitToBoard(access.board.id, SOCKET_EVENTS.cardAssigneeUpdated, {
+      boardId: access.board.id,
+      card: body.card,
+    });
     res.status(200).json(body);
   });
 
@@ -348,6 +369,11 @@ export function createCardsRouter(config: AppConfig): Router {
       entityId: cardId,
       ipAddress: req.ip ?? null,
       metadataJson: { boardId: access.board.id, listId: access.list.id, archived: true },
+    });
+
+    emitToBoard(access.board.id, SOCKET_EVENTS.cardArchived, {
+      boardId: access.board.id,
+      card: toCardDto(updated),
     });
 
     const body: CardResponse = { card: toCardDto(updated) };

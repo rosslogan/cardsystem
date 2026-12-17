@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useState, type CSSProperties, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import {
+  BOARD_BROADCAST_EVENTS,
+  SOCKET_EVENTS,
+  type BoardJoinAck,
+  type SocketErrorPayload,
+} from "@cardsystem/shared";
 import {
   DndContext,
   DragOverlay,
@@ -29,6 +35,7 @@ import {
   updateList,
 } from "../lib/api";
 import { describeApiError } from "../lib/errors";
+import { createBoardSocket } from "../lib/socket";
 import { labelColorClass } from "../lib/labelColors";
 import CardModal, { dueStatus } from "./CardModal";
 import { progress } from "./CardChecklists";
@@ -73,6 +80,7 @@ export default function BoardView({
   const [openCardId, setOpenCardId] = useState<string | null>(null);
   const [activeDrag, setActiveDrag] = useState<ActiveDrag | null>(null);
   const [mutating, setMutating] = useState(false);
+  const [live, setLive] = useState(false);
 
   // Filter state is debounced so typing in the search box does not fire a
   // request per keystroke, while select/chip changes settle almost instantly.
@@ -107,6 +115,55 @@ export default function BoardView({
   useEffect(() => {
     void reload();
   }, [reload]);
+
+  // Live board updates: join the board room, reconcile on broadcasts.
+  const mutatingRef = useRef(false);
+  const reloadRef = useRef(reload);
+  useEffect(() => {
+    reloadRef.current = reload;
+  }, [reload]);
+  useEffect(() => {
+    mutatingRef.current = mutating;
+  }, [mutating]);
+
+  useEffect(() => {
+    const socket = createBoardSocket();
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    // Coalesce bursts and never clobber an in-flight local optimistic update.
+    const scheduleReload = (): void => {
+      if (mutatingRef.current || timer !== null) return;
+      timer = setTimeout(() => {
+        timer = null;
+        if (!mutatingRef.current) void reloadRef.current();
+      }, 150);
+    };
+
+    socket.on("connect", () => {
+      setLive(true);
+      socket.emit(SOCKET_EVENTS.boardJoin, { boardId }, (ack: BoardJoinAck) => {
+        if (!ack?.ok) setError("Live updates are unavailable for this board.");
+      });
+    });
+    socket.on("disconnect", () => setLive(false));
+    socket.on(SOCKET_EVENTS.boardError, (payload: SocketErrorPayload) => {
+      if (payload.code === "forbidden" || payload.code === "board_not_found") {
+        setError(payload.message);
+      }
+      if (payload.code === "session_expired" || payload.code === "unauthenticated") {
+        setLive(false);
+      }
+    });
+
+    for (const event of BOARD_BROADCAST_EVENTS) socket.on(event, scheduleReload);
+
+    return () => {
+      if (timer !== null) clearTimeout(timer);
+      for (const event of BOARD_BROADCAST_EVENTS) socket.off(event, scheduleReload);
+      socket.emit(SOCKET_EVENTS.boardLeave, { boardId });
+      socket.disconnect();
+    };
+  }, [boardId]);
 
   /** Optimistic mutation: apply locally, call the API, roll back on failure. */
   const mutate = useCallback(
@@ -242,6 +299,7 @@ export default function BoardView({
             <p className="text-xs text-slate-400">
               Role: {data.board.role ?? "workspace member"}
               {!canEdit ? " · read-only (drag-and-drop disabled)" : ""}
+              {live ? " · live" : " · offline"}
             </p>
           ) : null}
         </div>
