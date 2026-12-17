@@ -37,6 +37,7 @@ import {
   listBoardActivity,
   moveCard,
   moveList,
+  updateCard,
   updateList,
 } from "../lib/api";
 import { describeApiError } from "../lib/errors";
@@ -46,6 +47,7 @@ import CardModal, { dueStatus } from "./CardModal";
 import { progress } from "./CardChecklists";
 import ActivityFeed from "./ActivityFeed";
 import FilterBar, { EMPTY_BOARD_FILTER, type BoardFilterValue } from "./FilterBar";
+import CalendarView from "./CalendarView";
 
 type DragData =
   | { type: "list"; listId: string }
@@ -97,6 +99,7 @@ export default function BoardView({
   const [liveTick, setLiveTick] = useState(0);
   const [showActivity, setShowActivity] = useState(false);
   const [boardActivity, setBoardActivity] = useState<ActivityItemDto[]>([]);
+  const [view, setView] = useState<"board" | "calendar">("board");
 
   // Filter state is debounced so typing in the search box does not fire a
   // request per keystroke, while select/chip changes settle almost instantly.
@@ -250,6 +253,25 @@ export default function BoardView({
   const canModerate = data !== null && data.board.role === "ADMIN";
   const canDrag = canEdit && !mutating;
 
+  /**
+   * Calendar reschedule: optimistically move the card, then persist via the
+   * existing PATCH endpoint (which audits, logs activity and broadcasts).
+   */
+  const reschedule = useCallback(
+    async (cardId: string, dueDate: string | null) => {
+      if (!data) return;
+      const optimistic: BoardDetailResponse = {
+        ...data,
+        lists: data.lists.map((list) => ({
+          ...list,
+          cards: list.cards.map((card) => (card.id === cardId ? { ...card, dueDate } : card)),
+        })),
+      };
+      await mutate(optimistic, () => updateCard(cardId, { dueDate }));
+    },
+    [data, mutate],
+  );
+
   // Board activity feed: fetched while the panel is open and on live ticks.
   useEffect(() => {
     if (!showActivity) return;
@@ -378,6 +400,23 @@ export default function BoardView({
             </p>
           ) : null}
         </div>
+
+        <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1 text-xs">
+          {(["board", "calendar"] as const).map((value) => (
+            <button
+              key={value}
+              type="button"
+              data-testid={`board-view-${value}`}
+              aria-pressed={view === value}
+              onClick={() => setView(value)}
+              className={`rounded-md px-3 py-1.5 font-medium capitalize transition ${
+                view === value ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"
+              }`}
+            >
+              {value}
+            </button>
+          ))}
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-2" data-testid="board-presence">
@@ -421,8 +460,16 @@ export default function BoardView({
         summary={data?.summary ?? null}
       />
 
-      <DndContext
-        sensors={sensors}
+      {view === "calendar" ? (
+        <CalendarView
+          lists={data?.lists ?? []}
+          canEdit={canEdit}
+          onOpenCard={setOpenCardId}
+          onReschedule={(cardId, dueDate) => void reschedule(cardId, dueDate)}
+        />
+      ) : (
+        <DndContext
+          sensors={sensors}
         collisionDetection={closestCorners}
         onDragStart={onDragStart}
         onDragEnd={(event) => void onDragEnd(event)}
@@ -457,6 +504,7 @@ export default function BoardView({
           ) : null}
         </DragOverlay>
       </DndContext>
+      )}
 
       {openCard ? (
         <CardModal

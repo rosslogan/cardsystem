@@ -504,8 +504,7 @@ export const CreateCardSchema = z.object({
 });
 export type CreateCardInput = z.infer<typeof CreateCardSchema>;
 
-export const UpdateCardSchema = z
-  .object({
+export const UpdateCardSchema = z  .object({
     title: z.string().trim().min(1).max(500).optional(),
     description: z.string().max(20_000).nullable().optional(),
     startDate: TimestampSchema.nullable().optional(),
@@ -520,9 +519,23 @@ export const UpdateCardSchema = z
   });
 export type UpdateCardInput = z.infer<typeof UpdateCardSchema>;
 
-/** Assign a user (by id) to a card. */
-export const AssignCardUserSchema = z.object({ userId: IdSchema });
+/** Assign a user (by id) to a card. */export const AssignCardUserSchema = z.object({ userId: IdSchema });
 export type AssignCardUserInput = z.infer<typeof AssignCardUserSchema>;
+
+// ---------------------------------------------------------------------------
+// Calendar scheduling (M5.0)
+// ---------------------------------------------------------------------------
+
+/**
+ * Calendar reschedule payload: PATCH /api/cards/:cardId accepts this shape to
+ * move a card to another due date, or to clear it (`dueDate: null`), which
+ * returns it to the undated set.
+ */
+export const RescheduleCardSchema = z.object({
+  dueDate: TimestampSchema.nullable(),
+});
+export type RescheduleCardInput = z.infer<typeof RescheduleCardSchema>;
+
 
 export const ListResponseSchema = z.object({ list: ListDtoSchema });
 export type ListResponse = z.infer<typeof ListResponseSchema>;
