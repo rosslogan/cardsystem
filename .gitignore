@@ -1,0 +1,35 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+build/
+*.tsbuildinfo
+
+# Environment / secrets (never commit real credentials)
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Prisma generated client artifacts that are environment-specific
+apps/api/prisma/migrations/dev.db*
+
+# Local tooling downloaded for verification only
+.tools/
+
+# Logs (must remain PHI-free; keep them out of git regardless)
+*.log
+logs/
+npm-debug.log*
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Test artifacts
+coverage/
+playwright-report/
+test-results/

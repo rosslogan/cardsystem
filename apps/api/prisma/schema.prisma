@@ -1,0 +1,290 @@
+// trello-hipaa - Prisma schema
+// PostgreSQL 16. All timestamps are UTC.
+//
+// PHI note: `Card.title`, `Card.description`, `Comment.body`,
+// `ChecklistItem.content` and `AuditLog.metadataJson` may contain user
+// content. They are never written to application logs.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+/// Roles are ordered most- to least-privileged. RBAC is enforced in the API
+/// layer; the database only constrains the value.
+enum Role {
+  OWNER
+  ADMIN
+  MEMBER
+  VIEWER
+}
+
+/// Application user. `passwordHash` is null for SSO-only accounts.
+/// `authProvider` is "local" or "entra"; `externalId` is the IdP subject.
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String?
+  passwordHash String?
+  authProvider String   @default("local")
+  externalId   String?  @unique
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  sessions             Session[]
+  workspaceMemberships WorkspaceMember[]
+  boardMemberships     BoardMember[]
+  cardAssignments      CardAssignee[]
+  comments             Comment[]
+  activities           ActivityLog[] @relation("ActivityActor")
+  auditLogs            AuditLog[]    @relation("AuditActor")
+  attachments          Attachment[]
+
+  @@index([authProvider])
+}
+
+/// Server-side session. Only a hash of the opaque token is stored.
+model Session {
+  id         String    @id @default(cuid())
+  tokenHash  String    @unique
+  userId     String
+  expiresAt  DateTime
+  lastSeenAt DateTime  @default(now())
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+/// Append-only audit trail. Rows are inserted once and never updated or
+/// deleted by the application (enforced in the data-access layer).
+model AuditLog {
+  id           String   @id @default(cuid())
+  actorId      String?
+  action       String
+  entityType   String
+  entityId     String
+  ipAddress    String?
+  metadataJson Json?
+  createdAt    DateTime @default(now())
+
+  actor User? @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId])
+  @@index([actorId])
+  @@index([createdAt])
+}
+
+model Workspace {
+  id        String   @id @default(cuid())
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  members WorkspaceMember[]
+  boards  Board[]
+}
+
+model WorkspaceMember {
+  id          String   @id @default(cuid())
+  workspaceId String
+  userId      String
+  role        Role     @default(MEMBER)
+  createdAt   DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId])
+  @@index([userId])
+}
+
+model Board {
+  id          String   @id @default(cuid())
+  workspaceId String
+  name        String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace  Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  members    BoardMember[]
+  lists      List[]
+  labels     Label[]
+  activities ActivityLog[]
+
+  @@index([workspaceId])
+}
+
+model BoardMember {
+  id        String   @id @default(cuid())
+  boardId   String
+  userId    String
+  role      Role     @default(MEMBER)
+  createdAt DateTime @default(now())
+
+  board Board @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([boardId, userId])
+  @@index([userId])
+}
+
+/// Column within a board. `rank` is a fractional index (opaque sortable key).
+model List {
+  id        String   @id @default(cuid())
+  boardId   String
+  name      String
+  rank      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  board Board  @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  cards Card[]
+
+  @@index([boardId, rank])
+}
+
+/// Card. `rank` orders cards within a list (fractional indexing).
+/// `startDate`/`dueDate` drive the Calendar and Timeline views.
+model Card {
+  id          String    @id @default(cuid())
+  listId      String
+  title       String
+  description String?
+  startDate   DateTime?
+  dueDate     DateTime?
+  rank        String
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  list        List           @relation(fields: [listId], references: [id], onDelete: Cascade)
+  labels      CardLabel[]
+  checklists  Checklist[]
+  assignees   CardAssignee[]
+  comments    Comment[]
+  attachments Attachment[]
+
+  @@index([listId, rank])
+  @@index([dueDate])
+}
+
+model Label {
+  id      String @id @default(cuid())
+  boardId String
+  name    String
+  color   String
+
+  board Board       @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  cards CardLabel[]
+
+  @@index([boardId])
+}
+
+model CardLabel {
+  id      String @id @default(cuid())
+  cardId  String
+  labelId String
+
+  card  Card  @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  label Label @relation(fields: [labelId], references: [id], onDelete: Cascade)
+
+  @@unique([cardId, labelId])
+  @@index([labelId])
+}
+
+model Checklist {
+  id        String   @id @default(cuid())
+  cardId    String
+  title     String
+  rank      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  card  Card            @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  items ChecklistItem[]
+
+  @@index([cardId])
+}
+
+model ChecklistItem {
+  id          String   @id @default(cuid())
+  checklistId String
+  content     String
+  isDone      Boolean  @default(false)
+  rank        String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  checklist Checklist @relation(fields: [checklistId], references: [id], onDelete: Cascade)
+
+  @@index([checklistId, rank])
+}
+
+model CardAssignee {
+  id        String   @id @default(cuid())
+  cardId    String
+  userId    String
+  createdAt DateTime @default(now())
+
+  card Card @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([cardId, userId])
+  @@index([userId])
+}
+
+// ---------------------------------------------------------------------------
+// v2 tables (Epic 4+). Defined now so migrations stay additive.
+// ---------------------------------------------------------------------------
+
+model Comment {
+  id        String   @id @default(cuid())
+  cardId    String
+  authorId  String
+  body      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  card   Card @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  author User @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([cardId, createdAt])
+}
+
+model ActivityLog {
+  id          String   @id @default(cuid())
+  boardId     String
+  actorId     String?
+  verb        String
+  payloadJson Json?
+  createdAt   DateTime @default(now())
+
+  board Board @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  actor User? @relation("ActivityActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([boardId, createdAt])
+}
+
+model Attachment {
+  id              String   @id @default(cuid())
+  cardId          String
+  uploaderId      String
+  fileName        String
+  mimeType        String
+  byteSize        Int
+  storageProvider String   @default("local")
+  storageKey      String
+  createdAt       DateTime @default(now())
+
+  card     Card @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  uploader User @relation(fields: [uploaderId], references: [id], onDelete: Cascade)
+
+  @@index([cardId])
+}

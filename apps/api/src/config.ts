@@ -1,0 +1,63 @@
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+import { config as dotenvConfig } from "dotenv";
+import { z } from "zod";
+
+/**
+ * Load `.env` files from the workspace.
+ *
+ * Precedence (highest first): real process environment > `<cwd>/.env` >
+ * `<repo-root>/.env`. The repo root is derived from this file's location so it
+ * works both under `tsx` (src/) and the compiled build (dist/).
+ */
+function loadEnvFiles(): void {
+  const repoRoot = resolve(__dirname, "..", "..", "..");
+  const candidates = [resolve(process.cwd(), ".env"), resolve(repoRoot, ".env")];
+  for (const path of candidates) {
+    if (existsSync(path)) {
+      dotenvConfig({ path, override: false });
+    }
+  }
+}
+
+/**
+ * Environment validation. The process refuses to start on a bad config rather
+ * than failing later at request time.
+ */
+const EnvSchema = z.object({
+  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  PORT: z.coerce.number().int().positive().default(3001),
+  DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
+  SESSION_IDLE_TIMEOUT_MINUTES: z.coerce.number().int().positive().default(30),
+  ALLOW_PUBLIC_REGISTRATION: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((v) => v === "true"),
+  STORAGE_PROVIDER: z.enum(["local", "s3"]).default("local"),
+  LOCAL_STORAGE_PATH: z.string().default("/app/uploads"),
+  // Comma-separated list of allowed browser origins.
+  CORS_ORIGIN: z.string().default("http://localhost:5173"),
+});
+
+export type AppConfig = z.infer<typeof EnvSchema> & {
+  corsOrigins: string[];
+};
+
+export function loadConfig(env?: NodeJS.ProcessEnv): AppConfig {
+  if (env === undefined) {
+    loadEnvFiles();
+    env = process.env;
+  }
+  const parsed = EnvSchema.safeParse(env);
+  if (!parsed.success) {
+    // Do not echo values: they may contain credentials.
+    const issues = parsed.error.issues
+      .map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`)
+      .join("; ");
+    throw new Error(`Invalid configuration: ${issues}`);
+  }
+  const corsOrigins = parsed.data.CORS_ORIGIN.split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return { ...parsed.data, corsOrigins };
+}

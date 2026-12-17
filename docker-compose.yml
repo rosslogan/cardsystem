@@ -1,0 +1,73 @@
+# trello-hipaa - local / MVP stack
+# Services: postgres (data), api (Express + Socket.IO), web (Vite static server).
+#
+# PHI note: no service logs request bodies or card content. Keep it that way.
+
+name: trello-hipaa
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: trello-hipaa-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: trello
+      POSTGRES_PASSWORD: trello
+      POSTGRES_DB: trello_hipaa
+    ports:
+      # Host 55432 -> container 5432. Chosen to avoid a host Postgres on 5432.
+      - "55432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U trello -d trello_hipaa"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    container_name: trello-hipaa-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: "3001"
+      DATABASE_URL: "postgresql://trello:trello@postgres:5432/trello_hipaa?schema=public"
+      SESSION_IDLE_TIMEOUT_MINUTES: "30"
+      ALLOW_PUBLIC_REGISTRATION: "false"
+      STORAGE_PROVIDER: "local"
+      LOCAL_STORAGE_PATH: "/app/uploads"
+      CORS_ORIGIN: "http://localhost:8080"
+    volumes:
+      - uploads-data:/app/uploads
+    ports:
+      - "3001:3001"
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3001/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    container_name: trello-hipaa-web
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "8080:80"
+
+volumes:
+  postgres-data:
+    name: trello-hipaa-postgres-data
+  uploads-data:
+    name: trello-hipaa-uploads-data

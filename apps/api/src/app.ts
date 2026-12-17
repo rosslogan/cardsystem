@@ -1,0 +1,70 @@
+import express, { type Express, type NextFunction, type Request, type Response } from "express";
+import cors from "cors";
+import helmet from "helmet";
+import { randomUUID } from "node:crypto";
+import type { AppConfig } from "./config";
+import { logger, describeError } from "./logger";
+import { healthRouter } from "./routes/health";
+
+/**
+ * Build the Express application.
+ *
+ * Logging policy: only method, pathname (never query string), status and
+ * duration are logged. Request/response bodies are never logged.
+ */
+export function createApp(config: AppConfig): Express {
+  const app = express();
+
+  app.disable("x-powered-by");
+  app.set("trust proxy", true);
+
+  app.use(helmet());
+  app.use(
+    cors({
+      origin: config.corsOrigins.length > 0 ? config.corsOrigins : false,
+      credentials: true,
+    }),
+  );
+  app.use(express.json({ limit: "1mb" }));
+
+  // Correlation id + access log. The pathname is captured up-front (before
+  // mounted routers strip their mount prefix) and the query string is never
+  // logged. Request/response bodies are never logged either.
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const requestId = (req.headers["x-request-id"] as string) || randomUUID();
+    (req as Request & { requestId?: string }).requestId = requestId;
+    res.setHeader("x-request-id", requestId);
+    const pathname = req.path;
+    const startedAt = process.hrtime.bigint();
+
+    res.on("finish", () => {
+      const durationMs = Number(process.hrtime.bigint() - startedAt) / 1_000_000;
+      logger.info("http_request", {
+        requestId,
+        method: req.method,
+        path: pathname,
+        status: res.statusCode,
+        durationMs: Math.round(durationMs * 100) / 100,
+      });
+    });
+
+    next();
+  });
+
+  app.use("/api/health", healthRouter);
+
+  // 404 for anything unmatched under /api.
+  app.use((req: Request, res: Response) => {
+    res.status(404).json({ error: "not_found", path: req.path });
+  });
+
+  // Central error handler. Never echoes stack traces or payloads to clients.
+  app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
+    const requestId = (req as Request & { requestId?: string }).requestId;
+    logger.error("unhandled_error", { requestId, ...describeError(err) });
+    if (res.headersSent) return;
+    res.status(500).json({ error: "internal_error", requestId });
+  });
+
+  return app;
+}
