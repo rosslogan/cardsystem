@@ -46,6 +46,7 @@ const SAFE_FIELDS = new Set([
   "port",
   "env",
   "component",
+  "target",
 ]);
 
 function sanitize(fields: LogFields): LogFields {

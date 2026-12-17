@@ -1,0 +1,51 @@
+import { Prisma } from "@prisma/client";
+import { prisma } from "./db";
+import { logger, describeError } from "./logger";
+
+/**
+ * Append-only audit trail.
+ *
+ * Rows are only ever inserted. This module exposes no update or delete path,
+ * and nothing else in the codebase should write to `auditLog` directly.
+ *
+ * `metadataJson` must contain non-identifying, structural facts only
+ * (e.g. `{ authProvider: "local" }`). Never put emails, names, tokens,
+ * passwords, or card content here.
+ */
+export interface AuditEntry {
+  actorId?: string | null;
+  action: string;
+  entityType: string;
+  entityId: string;
+  ipAddress?: string | null;
+  metadataJson?: Record<string, unknown> | null;
+}
+
+export async function writeAudit(entry: AuditEntry): Promise<void> {
+  try {
+    await prisma.auditLog.create({
+      data: {
+        actorId: entry.actorId ?? null,
+        action: entry.action,
+        entityType: entry.entityType,
+        entityId: entry.entityId,
+        ipAddress: entry.ipAddress ?? null,
+        metadataJson: (entry.metadataJson ?? undefined) as
+          | Prisma.InputJsonValue
+          | undefined,
+      },
+    });
+  } catch (err) {
+    // Audit logging must never break the request path; surface it loudly.
+    logger.warn("audit_write_failed", { action: entry.action, ...describeError(err) });
+  }
+}
+
+export const AUDIT_ACTIONS = {
+  AUTH_REGISTER: "AUTH_REGISTER",
+  AUTH_LOGIN_SUCCESS: "AUTH_LOGIN_SUCCESS",
+  AUTH_LOGIN_FAILURE: "AUTH_LOGIN_FAILURE",
+  AUTH_LOGOUT: "AUTH_LOGOUT",
+} as const;
+
+export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];

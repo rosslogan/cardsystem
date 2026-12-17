@@ -1,0 +1,186 @@
+import type { AuthConfigResponse, AuthSuccessResponse, MeResponse } from "@trello-hipaa/shared";
+import { LoginSchema, LogoutResponseSchema, RegisterSchema } from "@trello-hipaa/shared";
+import { Prisma } from "@prisma/client";
+import { Router, type Request, type Response } from "express";
+import { z } from "zod";
+import type { AppConfig } from "../config";
+import { AUDIT_ACTIONS, writeAudit } from "../audit";
+import { prisma } from "../db";
+import { clearSessionCookieOptions, readSessionCookie, SESSION_COOKIE_NAME, sessionCookieOptions } from "../auth/cookies";
+import { requireAuth } from "../auth/middleware";
+import { hashPassword, verifyPassword } from "../auth/password";
+import { createSession, resolveSession, revokeSession } from "../auth/sessions";
+import type { User } from "@prisma/client";
+
+const SESSION_ABSOLUTE_TTL_MS = (minutes: number): number => minutes * 60_000;
+
+function toAuthUser(user: User): AuthSuccessResponse["user"] {
+  return {
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    authProvider: user.authProvider,
+  };
+}
+
+function badRequest(res: Response, issues: z.ZodIssue[]): void {
+  // Zod issues contain paths and messages, never the offending values.
+  res.status(400).json({
+    error: "validation_error",
+    issues: issues.map((i) => ({ path: i.path.join("."), message: i.message })),
+  });
+}
+
+export function createAuthRouter(config: AppConfig): Router {
+  const router = Router();
+  const cookieMaxAgeMs = SESSION_ABSOLUTE_TTL_MS(config.SESSION_ABSOLUTE_TTL_MINUTES);
+  const sessionOptions = {
+    idleTimeoutMinutes: config.SESSION_IDLE_TIMEOUT_MINUTES,
+    absoluteTtlMinutes: config.SESSION_ABSOLUTE_TTL_MINUTES,
+  };
+
+  // Public: tells the client whether self-service registration is available.
+  router.get("/config", (_req: Request, res: Response) => {
+    const body: AuthConfigResponse = {
+      allowPublicRegistration: config.ALLOW_PUBLIC_REGISTRATION,
+      idleTimeoutMinutes: config.SESSION_IDLE_TIMEOUT_MINUTES,
+    };
+    res.status(200).json(body);
+  });
+
+  router.post("/register", async (req: Request, res: Response) => {
+    if (!config.ALLOW_PUBLIC_REGISTRATION) {
+      res.status(403).json({ error: "registration_disabled" });
+      return;
+    }
+
+    const parsed = RegisterSchema.safeParse(req.body);
+    if (!parsed.success) {
+      badRequest(res, parsed.error.issues);
+      return;
+    }
+
+    const passwordHash = await hashPassword(parsed.data.password);
+
+    let user: User;
+    try {
+      user = await prisma.user.create({
+        data: {
+          email: parsed.data.email,
+          name: parsed.data.name ?? null,
+          passwordHash,
+          authProvider: "local",
+        },
+      });
+    } catch (err) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+        res.status(409).json({ error: "email_taken" });
+        return;
+      }
+      throw err;
+    }
+
+    const session = await createSession(user.id, sessionOptions);
+    res.cookie(SESSION_COOKIE_NAME, session.token, sessionCookieOptions(config, cookieMaxAgeMs));
+
+    await writeAudit({
+      actorId: user.id,
+      action: AUDIT_ACTIONS.AUTH_REGISTER,
+      entityType: "User",
+      entityId: user.id,
+      ipAddress: req.ip ?? null,
+      metadataJson: { authProvider: "local" },
+    });
+
+    const body: AuthSuccessResponse = { user: toAuthUser(user) };
+    res.status(201).json(body);
+  });
+
+  router.post("/login", async (req: Request, res: Response) => {
+    const parsed = LoginSchema.safeParse(req.body);
+    if (!parsed.success) {
+      badRequest(res, parsed.error.issues);
+      return;
+    }
+
+    const user = await prisma.user.findUnique({ where: { email: parsed.data.email } });
+
+    // Uniform failure path: no distinction between "unknown user" and "bad
+    // password", and no PHI (email/password) ever recorded.
+    const canLoginLocally = Boolean(user && user.passwordHash && user.authProvider === "local");
+    const passwordOk = canLoginLocally
+      ? await verifyPassword(parsed.data.password, user!.passwordHash!)
+      : false;
+
+    if (!user || !canLoginLocally || !passwordOk) {
+      await writeAudit({
+        actorId: null,
+        action: AUDIT_ACTIONS.AUTH_LOGIN_FAILURE,
+        entityType: "User",
+        entityId: "",
+        ipAddress: req.ip ?? null,
+        metadataJson: { reason: "invalid_credentials" },
+      });
+      res.status(401).json({ error: "invalid_credentials" });
+      return;
+    }
+
+    const session = await createSession(user.id, sessionOptions);
+    res.cookie(SESSION_COOKIE_NAME, session.token, sessionCookieOptions(config, cookieMaxAgeMs));
+
+    await writeAudit({
+      actorId: user.id,
+      action: AUDIT_ACTIONS.AUTH_LOGIN_SUCCESS,
+      entityType: "User",
+      entityId: user.id,
+      ipAddress: req.ip ?? null,
+      metadataJson: { authProvider: "local" },
+    });
+
+    const body: AuthSuccessResponse = { user: toAuthUser(user) };
+    res.status(200).json(body);
+  });
+
+  router.post("/logout", async (req: Request, res: Response) => {
+    const token = readSessionCookie(req);
+    if (token) {
+      const resolution = await resolveSession(token, config.SESSION_IDLE_TIMEOUT_MINUTES);
+      if (resolution.status === "ok") {
+        await revokeSession(resolution.session.id);
+        await writeAudit({
+          actorId: resolution.user.id,
+          action: AUDIT_ACTIONS.AUTH_LOGOUT,
+          entityType: "User",
+          entityId: resolution.user.id,
+          ipAddress: req.ip ?? null,
+          metadataJson: null,
+        });
+      }
+    }
+
+    res.clearCookie(SESSION_COOKIE_NAME, clearSessionCookieOptions(config));
+    res.status(200).json(LogoutResponseSchema.parse({ ok: true }));
+  });
+
+  router.get("/me", requireAuth(config), (req: Request, res: Response) => {
+    const user = req.user!;
+    const sessionInfo = req.sessionInfo!;
+    const body: MeResponse = {
+      user: {
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        authProvider: user.authProvider,
+      },
+      session: {
+        id: sessionInfo.id,
+        expiresAt: sessionInfo.expiresAt.toISOString(),
+        lastSeenAt: sessionInfo.lastSeenAt.toISOString(),
+        idleTimeoutMinutes: config.SESSION_IDLE_TIMEOUT_MINUTES,
+      },
+    };
+    res.status(200).json(body);
+  });
+
+  return router;
+}

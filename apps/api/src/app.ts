@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import type { AppConfig } from "./config";
 import { logger, describeError } from "./logger";
 import { healthRouter } from "./routes/health";
+import { createAuthRouter } from "./routes/auth";
 
 /**
  * Build the Express application.
@@ -52,6 +53,7 @@ export function createApp(config: AppConfig): Express {
   });
 
   app.use("/api/health", healthRouter);
+  app.use("/api/auth", createAuthRouter(config));
 
   // 404 for anything unmatched under /api.
   app.use((req: Request, res: Response) => {

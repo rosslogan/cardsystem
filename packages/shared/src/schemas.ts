@@ -114,3 +114,59 @@ export const LoginSchema = z.object({
   password: z.string().min(8).max(200),
 });
 export type LoginInput = z.infer<typeof LoginSchema>;
+
+// ---------------------------------------------------------------------------
+// Auth / session contracts (M0.1)
+// ---------------------------------------------------------------------------
+
+/** Password policy. Never logged. */
+export const PasswordSchema = z.string().min(8).max(200);
+
+export const RegisterSchema = z.object({
+  email: EmailSchema,
+  password: PasswordSchema,
+  name: z.string().trim().min(1).max(120).optional(),
+});
+export type RegisterInput = z.infer<typeof RegisterSchema>;
+
+/** Safe, public projection of a user. Contains no secrets. */
+export const AuthUserSchema = z.object({
+  id: z.string().min(1),
+  email: EmailSchema,
+  name: z.string().nullable(),
+  authProvider: z.string().min(1),
+});
+export type AuthUser = z.infer<typeof AuthUserSchema>;
+
+/** Session metadata exposed to the client (no token, no hash). */
+export const SessionInfoSchema = z.object({
+  id: z.string().min(1),
+  expiresAt: TimestampSchema,
+  lastSeenAt: TimestampSchema,
+  idleTimeoutMinutes: z.number().int().positive(),
+});
+export type SessionInfo = z.infer<typeof SessionInfoSchema>;
+
+export const AuthConfigResponseSchema = z.object({
+  allowPublicRegistration: z.boolean(),
+  idleTimeoutMinutes: z.number().int().positive(),
+});
+export type AuthConfigResponse = z.infer<typeof AuthConfigResponseSchema>;
+
+export const AuthSuccessResponseSchema = z.object({ user: AuthUserSchema });
+export type AuthSuccessResponse = z.infer<typeof AuthSuccessResponseSchema>;
+
+export const MeResponseSchema = z.object({
+  user: AuthUserSchema,
+  session: SessionInfoSchema,
+});
+export type MeResponse = z.infer<typeof MeResponseSchema>;
+
+export const LogoutResponseSchema = z.object({ ok: z.literal(true) });
+export type LogoutResponse = z.infer<typeof LogoutResponseSchema>;
+
+export const ApiErrorSchema = z.object({
+  error: z.string(),
+  message: z.string().optional(),
+});
+export type ApiError = z.infer<typeof ApiErrorSchema>;

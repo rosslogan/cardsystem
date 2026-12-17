@@ -29,6 +29,13 @@ const EnvSchema = z.object({
   PORT: z.coerce.number().int().positive().default(3001),
   DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
   SESSION_IDLE_TIMEOUT_MINUTES: z.coerce.number().int().positive().default(30),
+  // Absolute session lifetime (upper bound independent of activity).
+  SESSION_ABSOLUTE_TTL_MINUTES: z.coerce.number().int().positive().default(720),
+  // Force the Secure cookie flag regardless of NODE_ENV.
+  COOKIE_SECURE: z
+    .enum(["true", "false"])
+    .optional()
+    .transform((v) => (v === undefined ? undefined : v === "true")),
   ALLOW_PUBLIC_REGISTRATION: z
     .enum(["true", "false"])
     .default("false")
@@ -41,6 +48,7 @@ const EnvSchema = z.object({
 
 export type AppConfig = z.infer<typeof EnvSchema> & {
   corsOrigins: string[];
+  cookieSecure: boolean;
 };
 
 export function loadConfig(env?: NodeJS.ProcessEnv): AppConfig {
@@ -59,5 +67,7 @@ export function loadConfig(env?: NodeJS.ProcessEnv): AppConfig {
   const corsOrigins = parsed.data.CORS_ORIGIN.split(",")
     .map((s) => s.trim())
     .filter(Boolean);
-  return { ...parsed.data, corsOrigins };
+  const cookieSecure =
+    parsed.data.COOKIE_SECURE ?? parsed.data.NODE_ENV === "production";
+  return { ...parsed.data, corsOrigins, cookieSecure };
 }

@@ -8,14 +8,14 @@ import { logger, describeError } from "./logger";
  * contain values from PHI-bearing columns, so they stay disabled.
  */
 export const prisma = new PrismaClient({
-  log: [
-    { emit: "event", level: "warn" },
-    { emit: "event", level: "error" },
-  ],
+  log: [{ emit: "event", level: "error" }],
 });
 
-prisma.$on("warn", (e) => logger.warn("prisma_warning", { component: "prisma", errMessage: e.message.slice(0, 200) }));
-prisma.$on("error", (e) => logger.error("prisma_error", { component: "prisma", errMessage: e.message.slice(0, 200) }));
+// Only the Prisma error code is recorded: error payloads can embed query text
+// and parameter values, which would violate the zero-PHI logging rule.
+prisma.$on("error", (e) =>
+  logger.error("prisma_error", { component: "prisma", target: e.target }),
+);
 
 /**
  * Cheap liveness probe for the health endpoint.

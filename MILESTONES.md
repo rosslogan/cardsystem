@@ -7,7 +7,7 @@ implemented, verified, and committed.
 ## Epic 0 — Foundation
 
 - [x] M0.0 — Repo, Monorepo & Docker Bootstrap
-- [ ] M0.1 — Postgres-Backed Sessions, Auth & Idle Timeout
+- [x] M0.1 — Postgres-Backed Sessions, Auth & Idle Timeout
 
 ## Epic 1 — Core Collaboration
 
