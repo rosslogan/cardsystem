@@ -12,6 +12,8 @@ export function describeApiError(err: unknown): string {
         return "That email is already registered.";
       case "validation_error":
         return "Please check the highlighted fields and try again.";
+      case "invalid_date_range":
+        return "The start date must be on or before the due date.";
       case "session_expired":
         return "Your session expired due to inactivity. Please sign in again.";
       case "unauthenticated":

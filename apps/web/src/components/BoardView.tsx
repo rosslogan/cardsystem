@@ -48,6 +48,7 @@ import { progress } from "./CardChecklists";
 import ActivityFeed from "./ActivityFeed";
 import FilterBar, { EMPTY_BOARD_FILTER, type BoardFilterValue } from "./FilterBar";
 import CalendarView from "./CalendarView";
+import TimelineView, { type TimelinePatch } from "./TimelineView";
 
 type DragData =
   | { type: "list"; listId: string }
@@ -99,7 +100,7 @@ export default function BoardView({
   const [liveTick, setLiveTick] = useState(0);
   const [showActivity, setShowActivity] = useState(false);
   const [boardActivity, setBoardActivity] = useState<ActivityItemDto[]>([]);
-  const [view, setView] = useState<"board" | "calendar">("board");
+  const [view, setView] = useState<"board" | "calendar" | "timeline">("board");
 
   // Filter state is debounced so typing in the search box does not fire a
   // request per keystroke, while select/chip changes settle almost instantly.
@@ -254,20 +255,29 @@ export default function BoardView({
   const canDrag = canEdit && !mutating;
 
   /**
-   * Calendar reschedule: optimistically move the card, then persist via the
-   * existing PATCH endpoint (which audits, logs activity and broadcasts).
+   * Calendar/timeline reschedule: optimistically move the card's span, then
+   * persist via the existing PATCH endpoint (which audits, logs activity and
+   * broadcasts) and roll back automatically if it fails.
    */
-  const reschedule = useCallback(
-    async (cardId: string, dueDate: string | null) => {
+  const rescheduleCard = useCallback(
+    async (cardId: string, patch: TimelinePatch) => {
       if (!data) return;
       const optimistic: BoardDetailResponse = {
         ...data,
         lists: data.lists.map((list) => ({
           ...list,
-          cards: list.cards.map((card) => (card.id === cardId ? { ...card, dueDate } : card)),
+          cards: list.cards.map((card) =>
+            card.id === cardId
+              ? {
+                  ...card,
+                  ...(patch.startDate !== undefined ? { startDate: patch.startDate } : {}),
+                  ...(patch.dueDate !== undefined ? { dueDate: patch.dueDate } : {}),
+                }
+              : card,
+          ),
         })),
       };
-      await mutate(optimistic, () => updateCard(cardId, { dueDate }));
+      await mutate(optimistic, () => updateCard(cardId, patch));
     },
     [data, mutate],
   );
@@ -402,7 +412,7 @@ export default function BoardView({
         </div>
 
         <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1 text-xs">
-          {(["board", "calendar"] as const).map((value) => (
+          {(["board", "calendar", "timeline"] as const).map((value) => (
             <button
               key={value}
               type="button"
@@ -465,9 +475,20 @@ export default function BoardView({
           lists={data?.lists ?? []}
           canEdit={canEdit}
           onOpenCard={setOpenCardId}
-          onReschedule={(cardId, dueDate) => void reschedule(cardId, dueDate)}
+          onReschedule={(cardId, dueDate) => void rescheduleCard(cardId, { dueDate })}
         />
-      ) : (
+      ) : null}
+
+      {view === "timeline" ? (
+        <TimelineView
+          lists={data?.lists ?? []}
+          canEdit={canEdit}
+          onOpenCard={setOpenCardId}
+          onReschedule={(cardId, patch) => void rescheduleCard(cardId, patch)}
+        />
+      ) : null}
+
+      {view === "board" ? (
         <DndContext
           sensors={sensors}
         collisionDetection={closestCorners}
@@ -504,7 +525,7 @@ export default function BoardView({
           ) : null}
         </DragOverlay>
       </DndContext>
-      )}
+      ) : null}
 
       {openCard ? (
         <CardModal

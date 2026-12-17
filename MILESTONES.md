@@ -36,7 +36,7 @@ implemented, verified, and committed.
 ## Epic 5 — Planning Views
 
 - [x] M5.0 — Calendar View
-- [ ] M5.1 — Timeline View
+- [x] M5.1 — Timeline View
 
 ## Epic 6 — Enterprise Identity
 

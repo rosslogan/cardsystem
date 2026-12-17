@@ -536,6 +536,17 @@ export const RescheduleCardSchema = z.object({
 });
 export type RescheduleCardInput = z.infer<typeof RescheduleCardSchema>;
 
+/**
+ * Timeline range update: PATCH /api/cards/:cardId accepts this shape to move or
+ * resize a card's span. Either date may be set or cleared; when both are
+ * present the API rejects an inverted range with `invalid_date_range`.
+ */
+export const RescheduleCardRangeSchema = z.object({
+  startDate: TimestampSchema.nullable(),
+  dueDate: TimestampSchema.nullable(),
+});
+export type RescheduleCardRangeInput = z.infer<typeof RescheduleCardRangeSchema>;
+
 
 export const ListResponseSchema = z.object({ list: ListDtoSchema });
 export type ListResponse = z.infer<typeof ListResponseSchema>;

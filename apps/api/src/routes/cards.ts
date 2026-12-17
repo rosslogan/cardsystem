@@ -98,6 +98,24 @@ export function createCardsRouter(config: AppConfig, storage: StorageProvider): 
       data.dueDate = parsed.data.dueDate ? new Date(parsed.data.dueDate) : null;
     }
 
+    // Validate the resulting span (a patch may touch only one of the dates).
+    const nextStart =
+      parsed.data.startDate !== undefined
+        ? parsed.data.startDate
+          ? new Date(parsed.data.startDate)
+          : null
+        : access.card.startDate;
+    const nextDue =
+      parsed.data.dueDate !== undefined
+        ? parsed.data.dueDate
+          ? new Date(parsed.data.dueDate)
+          : null
+        : access.card.dueDate;
+    if (nextStart && nextDue && nextStart.getTime() > nextDue.getTime()) {
+      sendError(res, 400, "invalid_date_range");
+      return;
+    }
+
     const wasArchived = access.card.archivedAt !== null;
     const touchesArchive =
       parsed.data.archived !== undefined || parsed.data.archivedAt !== undefined;
