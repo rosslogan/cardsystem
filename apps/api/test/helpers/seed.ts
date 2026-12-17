@@ -1,4 +1,4 @@
-import type { Role, User } from "@prisma/client";
+import type { Card, List, Role, User } from "@prisma/client";
 import { SESSION_COOKIE_NAME } from "../../src/auth/cookies";
 import { hashPassword } from "../../src/auth/password";
 import { createSession } from "../../src/auth/sessions";
@@ -74,3 +74,13 @@ export async function seedBoard(
 }
 
 export const UNKNOWN_ID = "clzzzzzzzzzzzzzzzzzzzzzzzz";
+
+/** Seed a list with an explicit rank (bypasses the API rank generator). */
+export async function seedList(boardId: string, name: string, rank: string): Promise<List> {
+  return prisma.list.create({ data: { boardId, name, rank } });
+}
+
+/** Seed a card with an explicit rank. */
+export async function seedCard(listId: string, title: string, rank: string): Promise<Card> {
+  return prisma.card.create({ data: { listId, title, rank } });
+}

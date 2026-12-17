@@ -8,7 +8,7 @@ export default function App(): JSX.Element {
   return (
     <main className="mx-auto flex min-h-full max-w-5xl flex-col gap-8 p-8">
       <header>
-        <h1 className="text-2xl font-semibold tracking-tight">Trello-HIPAA</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">CardSystem</h1>
         <p className="text-sm text-slate-500">
           HIPAA-conscious project management. Local-only assets, zero-PHI logs.
         </p>
@@ -23,7 +23,7 @@ export default function App(): JSX.Element {
       )}
 
       <footer className="mt-auto text-xs text-slate-400">
-        Milestone M1.0 — workspaces, boards, RBAC and append-only audit.
+        Milestone M1.1 — lists &amp; cards with fractional indexing.
       </footer>
     </main>
   );

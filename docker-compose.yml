@@ -1,26 +1,26 @@
-# trello-hipaa - local / MVP stack
+# cardsystem - local / MVP stack
 # Services: postgres (data), api (Express + Socket.IO), web (Vite static server).
 #
 # PHI note: no service logs request bodies or card content. Keep it that way.
 
-name: trello-hipaa
+name: cardsystem
 
 services:
   postgres:
     image: postgres:16-alpine
-    container_name: trello-hipaa-postgres
+    container_name: cardsystem-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_USER: trello
-      POSTGRES_PASSWORD: trello
-      POSTGRES_DB: trello_hipaa
+      POSTGRES_USER: cardsystem
+      POSTGRES_PASSWORD: cardsystem
+      POSTGRES_DB: cardsystem
     ports:
       # Host 55432 -> container 5432. Chosen to avoid a host Postgres on 5432.
       - "55432:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U trello -d trello_hipaa"]
+      test: ["CMD-SHELL", "pg_isready -U cardsystem -d cardsystem"]
       interval: 5s
       timeout: 5s
       retries: 12
@@ -30,7 +30,7 @@ services:
     build:
       context: .
       dockerfile: apps/api/Dockerfile
-    container_name: trello-hipaa-api
+    container_name: cardsystem-api
     restart: unless-stopped
     depends_on:
       postgres:
@@ -38,7 +38,7 @@ services:
     environment:
       NODE_ENV: production
       PORT: "3001"
-      DATABASE_URL: "postgresql://trello:trello@postgres:5432/trello_hipaa?schema=public"
+      DATABASE_URL: "postgresql://cardsystem:cardsystem@postgres:5432/cardsystem?schema=public"
       SESSION_IDLE_TIMEOUT_MINUTES: "30"
       ALLOW_PUBLIC_REGISTRATION: "false"
       STORAGE_PROVIDER: "local"
@@ -59,7 +59,7 @@ services:
     build:
       context: .
       dockerfile: apps/web/Dockerfile
-    container_name: trello-hipaa-web
+    container_name: cardsystem-web
     restart: unless-stopped
     depends_on:
       - api
@@ -68,6 +68,6 @@ services:
 
 volumes:
   postgres-data:
-    name: trello-hipaa-postgres-data
+    name: cardsystem-postgres-data
   uploads-data:
-    name: trello-hipaa-uploads-data
+    name: cardsystem-uploads-data

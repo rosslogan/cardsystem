@@ -1,0 +1,165 @@
+import {
+  CreateCardSchema,
+  UpdateListSchema,
+  type CardResponse,
+  type ListResponse,
+} from "@cardsystem/shared";
+import { Router, type Request, type Response } from "express";
+import type { AppConfig } from "../config";
+import { AUDIT_ACTIONS, writeAudit } from "../audit";
+import { auditAuthzDenied, canEditBoardContent, getListAccess } from "../access";
+import { prisma } from "../db";
+import { toCardDto, toListDto } from "../dto";
+import { sendError, sendValidationError } from "../http";
+import { rankBetween, resolveInsertNeighbours, sortByRank } from "../rank";
+import { requireAuth } from "../auth/middleware";
+
+export function createListsRouter(config: AppConfig): Router {
+  const router = Router();
+  router.use(requireAuth(config));
+
+  // Rename or (un)archive a list.
+  router.patch("/:listId", async (req: Request, res: Response) => {
+    const parsed = UpdateListSchema.safeParse(req.body);
+    if (!parsed.success) {
+      sendValidationError(res, parsed.error.issues);
+      return;
+    }
+
+    const userId = req.user!.id;
+    const listId = req.params.listId;
+    const access = await getListAccess(userId, listId);
+
+    if (access.status === "not_found") {
+      sendError(res, 404, "list_not_found");
+      return;
+    }
+    if (
+      access.status === "forbidden" ||
+      !canEditBoardContent(access.effectiveBoardRole, access.workspaceMembership?.role)
+    ) {
+      await auditAuthzDenied(req, "list.update", "List", listId);
+      sendError(res, 403, "forbidden");
+      return;
+    }
+
+    const data: { name?: string; archivedAt?: Date | null } = {};
+    if (parsed.data.name !== undefined) data.name = parsed.data.name;
+    if (parsed.data.archived !== undefined) {
+      data.archivedAt = parsed.data.archived ? (access.list.archivedAt ?? new Date()) : null;
+    }
+
+    const updated = await prisma.list.update({ where: { id: listId }, data });
+    const wasArchivedByThisCall = parsed.data.archived === true && access.list.archivedAt === null;
+
+    await writeAudit({
+      actorId: userId,
+      action: wasArchivedByThisCall ? AUDIT_ACTIONS.LIST_ARCHIVE : AUDIT_ACTIONS.LIST_UPDATE,
+      entityType: "List",
+      entityId: listId,
+      ipAddress: req.ip ?? null,
+      metadataJson: { boardId: access.board.id, archived: updated.archivedAt !== null },
+    });
+
+    const body: ListResponse = { list: toListDto(updated) };
+    res.status(200).json(body);
+  });
+
+  // Archive a list (soft delete).
+  router.delete("/:listId", async (req: Request, res: Response) => {
+    const userId = req.user!.id;
+    const listId = req.params.listId;
+    const access = await getListAccess(userId, listId);
+
+    if (access.status === "not_found") {
+      sendError(res, 404, "list_not_found");
+      return;
+    }
+    if (
+      access.status === "forbidden" ||
+      !canEditBoardContent(access.effectiveBoardRole, access.workspaceMembership?.role)
+    ) {
+      await auditAuthzDenied(req, "list.archive", "List", listId);
+      sendError(res, 403, "forbidden");
+      return;
+    }
+
+    const updated = await prisma.list.update({
+      where: { id: listId },
+      data: { archivedAt: access.list.archivedAt ?? new Date() },
+    });
+
+    await writeAudit({
+      actorId: userId,
+      action: AUDIT_ACTIONS.LIST_ARCHIVE,
+      entityType: "List",
+      entityId: listId,
+      ipAddress: req.ip ?? null,
+      metadataJson: { boardId: access.board.id },
+    });
+
+    const body: ListResponse = { list: toListDto(updated) };
+    res.status(200).json(body);
+  });
+
+  // Create a card at the end of a list (or after a specific card).
+  router.post("/:listId/cards", async (req: Request, res: Response) => {
+    const parsed = CreateCardSchema.safeParse(req.body);
+    if (!parsed.success) {
+      sendValidationError(res, parsed.error.issues);
+      return;
+    }
+
+    const userId = req.user!.id;
+    const listId = req.params.listId;
+    const access = await getListAccess(userId, listId);
+
+    if (access.status === "not_found") {
+      sendError(res, 404, "list_not_found");
+      return;
+    }
+    if (
+      access.status === "forbidden" ||
+      !canEditBoardContent(access.effectiveBoardRole, access.workspaceMembership?.role)
+    ) {
+      await auditAuthzDenied(req, "card.create", "List", listId);
+      sendError(res, 403, "forbidden");
+      return;
+    }
+
+    const siblings = sortByRank(await prisma.card.findMany({ where: { listId, archivedAt: null } }));
+    const neighbours = resolveInsertNeighbours(
+      siblings.map((c) => ({ id: c.id, rank: c.rank })),
+      parsed.data.afterCardId,
+    );
+    if (!neighbours.ok) {
+      sendError(res, 400, "invalid_position");
+      return;
+    }
+
+    const card = await prisma.card.create({
+      data: {
+        listId,
+        title: parsed.data.title,
+        description: parsed.data.description ?? null,
+        startDate: parsed.data.startDate ? new Date(parsed.data.startDate) : null,
+        dueDate: parsed.data.dueDate ? new Date(parsed.data.dueDate) : null,
+        rank: rankBetween(neighbours.prevRank, neighbours.nextRank),
+      },
+    });
+
+    await writeAudit({
+      actorId: userId,
+      action: AUDIT_ACTIONS.CARD_CREATE,
+      entityType: "Card",
+      entityId: card.id,
+      ipAddress: req.ip ?? null,
+      metadataJson: { boardId: access.board.id, listId },
+    });
+
+    const body: CardResponse = { card: toCardDto(card) };
+    res.status(201).json(body);
+  });
+
+  return router;
+}

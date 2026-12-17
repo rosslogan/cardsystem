@@ -16,8 +16,8 @@ RUN npm install --no-audit --no-fund
 COPY packages/shared ./packages/shared
 COPY apps/web ./apps/web
 
-RUN npm run build -w @trello-hipaa/shared \
- && npm run build -w @trello-hipaa/web
+RUN npm run build -w @cardsystem/shared \
+ && npm run build -w @cardsystem/web
 
 # ---- runtime stage ---------------------------------------------------------
 FROM nginx:1.27-alpine AS runtime

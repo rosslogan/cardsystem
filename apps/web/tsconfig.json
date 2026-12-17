@@ -18,7 +18,7 @@
     "allowImportingTsExtensions": true,
     "baseUrl": ".",
     "paths": {
-      "@trello-hipaa/shared": ["../../packages/shared/src/index.ts"]
+      "@cardsystem/shared": ["../../packages/shared/src/index.ts"]
     },
     "types": ["node"]
   },

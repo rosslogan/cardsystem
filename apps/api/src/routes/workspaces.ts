@@ -7,7 +7,7 @@ import {
   type WorkspaceListResponse,
   type WorkspaceMemberResponse,
   type WorkspaceResponse,
-} from "@trello-hipaa/shared";
+} from "@cardsystem/shared";
 import { Router, type Request, type Response } from "express";
 import type { AppConfig } from "../config";
 import { AUDIT_ACTIONS, writeAudit } from "../audit";

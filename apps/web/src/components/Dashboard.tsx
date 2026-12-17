@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import type { Board, Workspace, WorkspaceDetailResponse, WorkspaceMember } from "@trello-hipaa/shared";
+import type { Board, Workspace, WorkspaceDetailResponse, WorkspaceMember } from "@cardsystem/shared";
 import type { UseAuthResult } from "../hooks/useAuth";
 import {
   addWorkspaceMember,

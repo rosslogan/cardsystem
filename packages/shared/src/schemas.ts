@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * Shared, framework-agnostic contracts for trello-hipaa.
+ * Shared, framework-agnostic contracts for cardsystem.
  *
  * These schemas are the single source of truth for request payloads across the
  * API (validation) and the web client (form validation + typed fetches).
@@ -44,25 +44,6 @@ const cuidLike = z
 /** ISO-8601 timestamp string. */
 export const TimestampSchema = z.string().datetime({ offset: true });
 export type Timestamp = z.infer<typeof TimestampSchema>;
-
-export const CreateListSchema = z.object({
-  boardId: cuidLike,
-  name: z.string().trim().min(1).max(200),
-});
-export type CreateListInput = z.infer<typeof CreateListSchema>;
-
-/**
- * Card payload. `title`/`description` are user content and MUST never be
- * written to application logs.
- */
-export const CreateCardSchema = z.object({
-  listId: cuidLike,
-  title: z.string().trim().min(1).max(500),
-  description: z.string().max(20_000).optional(),
-  startDate: TimestampSchema.nullish(),
-  dueDate: TimestampSchema.nullish(),
-});
-export type CreateCardInput = z.infer<typeof CreateCardSchema>;
 
 export const MoveCardSchema = z.object({
   cardId: cuidLike,
@@ -297,14 +278,103 @@ export type BoardListResponse = z.infer<typeof BoardListResponseSchema>;
 export const BoardResponseSchema = z.object({ board: BoardSchema });
 export type BoardResponse = z.infer<typeof BoardResponseSchema>;
 
-export const BoardDetailResponseSchema = z.object({
-  board: BoardSchema,
-  members: z.array(BoardMemberSchema),
-});
-export type BoardDetailResponse = z.infer<typeof BoardDetailResponseSchema>;
-
 export const BoardMemberResponseSchema = z.object({
   member: BoardMemberSchema,
   created: z.boolean(),
 });
 export type BoardMemberResponse = z.infer<typeof BoardMemberResponseSchema>;
+
+// ---------------------------------------------------------------------------
+// Lists & cards (M1.1) - fractional indexing
+// ---------------------------------------------------------------------------
+
+/** Opaque, lexicographically sortable base62 rank string. */
+export const RankValueSchema = z.string().min(1).max(128);
+export type RankValue = z.infer<typeof RankValueSchema>;
+
+export const ListDtoSchema = z.object({
+  id: IdSchema,
+  boardId: IdSchema,
+  name: z.string(),
+  rank: RankValueSchema,
+  archivedAt: TimestampSchema.nullable(),
+  createdAt: TimestampSchema,
+  updatedAt: TimestampSchema,
+});
+export type ListDto = z.infer<typeof ListDtoSchema>;
+
+/** Card payload. `title`/`description` are user content and MUST never be
+ * written to application logs. */
+export const CardDtoSchema = z.object({
+  id: IdSchema,
+  listId: IdSchema,
+  title: z.string(),
+  description: z.string().nullable(),
+  startDate: TimestampSchema.nullable(),
+  dueDate: TimestampSchema.nullable(),
+  rank: RankValueSchema,
+  archivedAt: TimestampSchema.nullable(),
+  createdAt: TimestampSchema,
+  updatedAt: TimestampSchema,
+});
+export type CardDto = z.infer<typeof CardDtoSchema>;
+
+/** A list together with its non-archived cards, both rank-ordered. */
+export const ListWithCardsSchema = ListDtoSchema.extend({
+  cards: z.array(CardDtoSchema),
+});
+export type ListWithCards = z.infer<typeof ListWithCardsSchema>;
+
+export const CreateListSchema = z.object({
+  name: z.string().trim().min(1).max(200),
+  /** Insert after this list; omitted = append at the end of the board. */
+  afterListId: IdSchema.optional(),
+});
+export type CreateListInput = z.infer<typeof CreateListSchema>;
+
+export const UpdateListSchema = z
+  .object({
+    name: z.string().trim().min(1).max(200).optional(),
+    archived: z.boolean().optional(),
+  })
+  .refine((v) => v.name !== undefined || v.archived !== undefined, {
+    message: "provide at least one of name or archived",
+  });
+export type UpdateListInput = z.infer<typeof UpdateListSchema>;
+
+export const CreateCardSchema = z.object({
+  title: z.string().trim().min(1).max(500),
+  description: z.string().max(20_000).nullable().optional(),
+  startDate: TimestampSchema.nullish(),
+  dueDate: TimestampSchema.nullish(),
+  /** Insert after this card; omitted = append at the end of the list. */
+  afterCardId: IdSchema.optional(),
+});
+export type CreateCardInput = z.infer<typeof CreateCardSchema>;
+
+export const UpdateCardSchema = z
+  .object({
+    title: z.string().trim().min(1).max(500).optional(),
+    description: z.string().max(20_000).nullable().optional(),
+    startDate: TimestampSchema.nullable().optional(),
+    dueDate: TimestampSchema.nullable().optional(),
+    archived: z.boolean().optional(),
+  })
+  .refine((v) => Object.values(v).some((value) => value !== undefined), {
+    message: "provide at least one field to update",
+  });
+export type UpdateCardInput = z.infer<typeof UpdateCardSchema>;
+
+export const ListResponseSchema = z.object({ list: ListDtoSchema });
+export type ListResponse = z.infer<typeof ListResponseSchema>;
+
+export const CardResponseSchema = z.object({ card: CardDtoSchema });
+export type CardResponse = z.infer<typeof CardResponseSchema>;
+
+/** Full board snapshot: board, members, and rank-ordered lists with cards. */
+export const BoardDetailResponseSchema = z.object({
+  board: BoardSchema,
+  members: z.array(BoardMemberSchema),
+  lists: z.array(ListWithCardsSchema),
+});
+export type BoardDetailResponse = z.infer<typeof BoardDetailResponseSchema>;

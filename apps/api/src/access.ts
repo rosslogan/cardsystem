@@ -1,4 +1,12 @@
-import type { Board, BoardMember, Role, Workspace, WorkspaceMember } from "@prisma/client";
+import type {
+  Board,
+  BoardMember,
+  Card,
+  List,
+  Role,
+  Workspace,
+  WorkspaceMember,
+} from "@prisma/client";
 import type { Request } from "express";
 import { AUDIT_ACTIONS, writeAudit } from "./audit";
 import { prisma } from "./db";
@@ -29,6 +37,82 @@ export function canManageBoard(
 ): boolean {
   if (boardRole === "ADMIN") return true;
   return canManageWorkspace(workspaceRole);
+}
+
+/**
+ * Capability for list/card mutations. Workspace OWNER/ADMIN always may; an
+ * explicit board VIEWER is read-only; everyone else with board access may edit.
+ */
+export function canEditBoardContent(
+  boardRole: Role | null | undefined,
+  workspaceRole: Role | null | undefined,
+): boolean {
+  if (canManageWorkspace(workspaceRole)) return true;
+  return boardRole !== "VIEWER";
+}
+
+export type ListAccess =
+  | { status: "not_found" }
+  | { status: "forbidden" }
+  | {
+      status: "ok";
+      list: List;
+      board: Board;
+      workspaceMembership: WorkspaceMember | null;
+      boardMembership: BoardMember | null;
+      effectiveBoardRole: Role | null;
+    };
+
+/** Resolve a list -> board -> access chain for the caller. */
+export async function getListAccess(userId: string, listId: string): Promise<ListAccess> {
+  const list = await prisma.list.findUnique({ where: { id: listId } });
+  if (!list) return { status: "not_found" };
+
+  const boardAccess = await getBoardAccess(userId, list.boardId);
+  if (boardAccess.status === "forbidden") return { status: "forbidden" };
+  if (boardAccess.status === "not_found") return { status: "not_found" };
+
+  return {
+    status: "ok",
+    list,
+    board: boardAccess.board,
+    workspaceMembership: boardAccess.workspaceMembership,
+    boardMembership: boardAccess.boardMembership,
+    effectiveBoardRole: boardAccess.effectiveBoardRole,
+  };
+}
+
+export type CardAccess =
+  | { status: "not_found" }
+  | { status: "forbidden" }
+  | {
+      status: "ok";
+      card: Card;
+      list: List;
+      board: Board;
+      workspaceMembership: WorkspaceMember | null;
+      boardMembership: BoardMember | null;
+      effectiveBoardRole: Role | null;
+    };
+
+/** Resolve a card -> list -> board -> access chain for the caller. */
+export async function getCardAccess(userId: string, cardId: string): Promise<CardAccess> {
+  const card = await prisma.card.findUnique({ where: { id: cardId } });
+  if (!card) return { status: "not_found" };
+
+  const listAccess = await getListAccess(userId, card.listId);
+  if (listAccess.status === "forbidden") return { status: "forbidden" };
+  if (listAccess.status === "not_found") return { status: "not_found" };
+
+  return {
+    status: "ok",
+    card,
+    list: listAccess.list,
+    board: listAccess.board,
+    workspaceMembership: listAccess.workspaceMembership,
+    boardMembership: listAccess.boardMembership,
+    effectiveBoardRole: listAccess.effectiveBoardRole,
+  };
 }
 
 export async function getWorkspaceMembership(

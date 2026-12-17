@@ -6,7 +6,9 @@ import {
   BoardListResponseSchema,
   BoardMemberResponseSchema,
   BoardResponseSchema,
+  CardResponseSchema,
   HealthResponseSchema,
+  ListResponseSchema,
   LogoutResponseSchema,
   MeResponseSchema,
   WorkspaceDetailResponseSchema,
@@ -19,13 +21,16 @@ import {
   type BoardListResponse,
   type BoardMemberResponse,
   type BoardResponse,
+  type CardDto,
+  type CardResponse,
   type HealthResponse,
+  type ListResponse,
   type MeResponse,
   type WorkspaceDetailResponse,
   type WorkspaceListResponse,
   type WorkspaceMemberResponse,
   type WorkspaceResponse,
-} from "@trello-hipaa/shared";
+} from "@cardsystem/shared";
 
 /**
  * Same-origin API client. The browser never calls a third-party origin.
@@ -45,7 +50,7 @@ export class ApiError extends Error {
 }
 
 interface RequestOptions {
-  method?: "GET" | "POST" | "PATCH";
+  method?: "GET" | "POST" | "PATCH" | "DELETE";
   body?: unknown;
 }
 
@@ -191,3 +196,53 @@ export function addBoardMember(
     body: input,
   });
 }
+
+// ---------------------------------------------------------------------------
+// Lists & cards (M1.1)
+// ---------------------------------------------------------------------------
+
+export function createList(boardId: string, name: string): Promise<ListResponse> {
+  return requestJson(`/api/boards/${boardId}/lists`, ListResponseSchema, {
+    method: "POST",
+    body: { name },
+  });
+}
+
+export function updateList(
+  listId: string,
+  input: { name?: string; archived?: boolean },
+): Promise<ListResponse> {
+  return requestJson(`/api/lists/${listId}`, ListResponseSchema, { method: "PATCH", body: input });
+}
+
+export function archiveList(listId: string): Promise<ListResponse> {
+  return requestJson(`/api/lists/${listId}`, ListResponseSchema, { method: "DELETE" });
+}
+
+export interface CardInput {
+  title?: string;
+  description?: string | null;
+  startDate?: string | null;
+  dueDate?: string | null;
+  archived?: boolean;
+}
+
+export function createCard(
+  listId: string,
+  input: { title: string; description?: string },
+): Promise<CardResponse> {
+  return requestJson(`/api/lists/${listId}/cards`, CardResponseSchema, {
+    method: "POST",
+    body: input,
+  });
+}
+
+export function updateCard(cardId: string, input: CardInput): Promise<CardResponse> {
+  return requestJson(`/api/cards/${cardId}`, CardResponseSchema, { method: "PATCH", body: input });
+}
+
+export function archiveCard(cardId: string): Promise<CardResponse> {
+  return requestJson(`/api/cards/${cardId}`, CardResponseSchema, { method: "DELETE" });
+}
+
+export type { CardDto };

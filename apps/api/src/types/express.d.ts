@@ -1,4 +1,4 @@
-import type { AuthUser } from "@trello-hipaa/shared";
+import type { AuthUser } from "@cardsystem/shared";
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace

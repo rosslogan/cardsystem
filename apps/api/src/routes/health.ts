@@ -1,5 +1,5 @@
 import { Router } from "express";
-import type { HealthResponse } from "@trello-hipaa/shared";
+import type { HealthResponse } from "@cardsystem/shared";
 import { isDatabaseUp } from "../db";
 
 export const healthRouter = Router();

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import type { AuthConfigResponse, AuthUser, SessionInfo } from "@trello-hipaa/shared";
+import type { AuthConfigResponse, AuthUser, SessionInfo } from "@cardsystem/shared";
 import { fetchAuthConfig, fetchMe, login, logout, register } from "../lib/api";
 import { describeApiError } from "../lib/errors";
 

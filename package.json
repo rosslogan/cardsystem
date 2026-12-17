@@ -1,8 +1,8 @@
 {
-  "name": "trello-hipaa",
+  "name": "cardsystem",
   "version": "0.1.0",
   "private": true,
-  "description": "Trello-style, HIPAA-conscious project management platform (monorepo).",
+  "description": "Card-based board platform (HIPAA-conscious) - npm workspaces monorepo.",
   "license": "UNLICENSED",
   "workspaces": [
     "packages/*",
@@ -12,11 +12,11 @@
     "node": ">=20.0.0"
   },
   "scripts": {
-    "build": "npm run build -w @trello-hipaa/shared && npm run build -w @trello-hipaa/api && npm run build -w @trello-hipaa/web",
-    "typecheck": "npm run build -w @trello-hipaa/shared && npm run typecheck --workspaces --if-present",
-    "dev:api": "npm run dev -w @trello-hipaa/api",
-    "dev:web": "npm run dev -w @trello-hipaa/web",
-    "prisma:generate": "npm run prisma:generate -w @trello-hipaa/api",
-    "prisma:migrate": "npm run prisma:migrate -w @trello-hipaa/api"
+    "build": "npm run build -w @cardsystem/shared && npm run build -w @cardsystem/api && npm run build -w @cardsystem/web",
+    "typecheck": "npm run build -w @cardsystem/shared && npm run typecheck --workspaces --if-present",
+    "dev:api": "npm run dev -w @cardsystem/api",
+    "dev:web": "npm run dev -w @cardsystem/web",
+    "prisma:generate": "npm run prisma:generate -w @cardsystem/api",
+    "prisma:migrate": "npm run prisma:migrate -w @cardsystem/api"
   }
 }

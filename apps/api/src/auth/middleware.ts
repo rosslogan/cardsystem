@@ -1,4 +1,4 @@
-import type { AuthUser } from "@trello-hipaa/shared";
+import type { AuthUser } from "@cardsystem/shared";
 import type { NextFunction, Request, Response } from "express";
 import type { AppConfig } from "../config";
 import { clearSessionCookieOptions, readSessionCookie, SESSION_COOKIE_NAME } from "./cookies";

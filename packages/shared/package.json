@@ -1,8 +1,8 @@
 {
-  "name": "@trello-hipaa/shared",
+  "name": "@cardsystem/shared",
   "version": "0.1.0",
   "private": true,
-  "description": "Shared Zod schemas and TypeScript types for trello-hipaa.",
+  "description": "Shared Zod schemas and TypeScript types for cardsystem.",
   "license": "UNLICENSED",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

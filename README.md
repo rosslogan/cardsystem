@@ -1,6 +1,6 @@
-# trello-hipaa
+# cardsystem
 
-A Trello-style, HIPAA-conscious project management platform.
+A card-based board platform for HIPAA-conscious project management.
 
 - **Monorepo:** npm workspaces
 - **`apps/web`** — React + TypeScript + Vite + Tailwind CSS + `@dnd-kit`

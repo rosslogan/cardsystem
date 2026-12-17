@@ -1,5 +1,5 @@
-import type { AuthConfigResponse, AuthSuccessResponse, MeResponse } from "@trello-hipaa/shared";
-import { LoginSchema, LogoutResponseSchema, RegisterSchema } from "@trello-hipaa/shared";
+import type { AuthConfigResponse, AuthSuccessResponse, MeResponse } from "@cardsystem/shared";
+import { LoginSchema, LogoutResponseSchema, RegisterSchema } from "@cardsystem/shared";
 import { Prisma } from "@prisma/client";
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";

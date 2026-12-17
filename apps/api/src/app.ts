@@ -8,6 +8,8 @@ import { healthRouter } from "./routes/health";
 import { createAuthRouter } from "./routes/auth";
 import { createWorkspacesRouter } from "./routes/workspaces";
 import { createBoardsRouter } from "./routes/boards";
+import { createListsRouter } from "./routes/lists";
+import { createCardsRouter } from "./routes/cards";
 
 /**
  * Build the Express application.
@@ -58,6 +60,8 @@ export function createApp(config: AppConfig): Express {
   app.use("/api/auth", createAuthRouter(config));
   app.use("/api/workspaces", createWorkspacesRouter(config));
   app.use("/api/boards", createBoardsRouter(config));
+  app.use("/api/lists", createListsRouter(config));
+  app.use("/api/cards", createCardsRouter(config));
 
   // 404 for anything unmatched under /api.
   app.use((req: Request, res: Response) => {

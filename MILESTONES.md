@@ -1,6 +1,6 @@
 # MILESTONES
 
-Trello-style, HIPAA-conscious project management platform.
+cardsystem - a card-based board platform for HIPAA-conscious project management.
 Checklist of delivery milestones. Check a box only when the milestone is
 implemented, verified, and committed.
 
@@ -12,7 +12,7 @@ implemented, verified, and committed.
 ## Epic 1 — Core Collaboration
 
 - [x] M1.0 — Workspaces, Boards, RBAC & Append-Only AuditLog
-- [ ] M1.1 — Lists & Cards CRUD + Fractional Indexing
+- [x] M1.1 — Lists & Cards CRUD + Fractional Indexing
 - [ ] M1.2 — Drag-and-Drop Reordering with @dnd-kit
 
 ## Epic 2 — Card Depth

@@ -18,9 +18,9 @@ RUN npm install --no-audit --no-fund
 COPY packages/shared ./packages/shared
 COPY apps/api ./apps/api
 
-RUN npm run build -w @trello-hipaa/shared \
- && npm run prisma:generate -w @trello-hipaa/api \
- && npm run build -w @trello-hipaa/api
+RUN npm run build -w @cardsystem/shared \
+ && npm run prisma:generate -w @cardsystem/api \
+ && npm run build -w @cardsystem/api
 
 # ---- runtime stage ---------------------------------------------------------
 FROM node:20-alpine AS runtime

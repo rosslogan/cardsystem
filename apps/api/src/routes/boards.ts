@@ -1,18 +1,21 @@
 import {
   AddBoardMemberSchema,
   CreateBoardSchema,
+  CreateListSchema,
   UpdateBoardSchema,
   type BoardDetailResponse,
   type BoardMemberResponse,
   type BoardResponse,
-} from "@trello-hipaa/shared";
+  type ListResponse,
+} from "@cardsystem/shared";
 import { Router, type Request, type Response } from "express";
 import type { AppConfig } from "../config";
 import { AUDIT_ACTIONS, writeAudit } from "../audit";
-import { auditAuthzDenied, canManageBoard, getBoardAccess, getWorkspaceAccess } from "../access";
+import { auditAuthzDenied, canEditBoardContent, canManageBoard, getBoardAccess, getWorkspaceAccess } from "../access";
 import { prisma } from "../db";
-import { toBoardDto, toBoardMemberDto } from "../dto";
+import { toBoardDto, toBoardMemberDto, toCardDto, toListDto } from "../dto";
 import { sendError, sendValidationError } from "../http";
+import { rankBetween, resolveInsertNeighbours, sortByRank } from "../rank";
 import { requireAuth } from "../auth/middleware";
 
 export function createBoardsRouter(config: AppConfig): Router {
@@ -85,11 +88,83 @@ export function createBoardsRouter(config: AppConfig): Router {
       orderBy: { createdAt: "asc" },
     });
 
+    // Board snapshot: non-archived lists (rank ascending), each with its
+    // non-archived cards (rank ascending). Sorting happens in application code
+    // so ordering does not depend on the database collation.
+    const lists = sortByRank(
+      await prisma.list.findMany({
+        where: { boardId, archivedAt: null },
+        include: { cards: { where: { archivedAt: null } } },
+      }),
+    );
+
     const body: BoardDetailResponse = {
       board: toBoardDto(access.board, access.effectiveBoardRole),
       members: members.map(toBoardMemberDto),
+      lists: lists.map((list) => ({
+        ...toListDto(list),
+        cards: sortByRank(list.cards).map(toCardDto),
+      })),
     };
     res.status(200).json(body);
+  });
+
+  // Create a list at the end of the board (or after a specified list).
+  router.post("/:boardId/lists", async (req: Request, res: Response) => {
+    const parsed = CreateListSchema.safeParse(req.body);
+    if (!parsed.success) {
+      sendValidationError(res, parsed.error.issues);
+      return;
+    }
+
+    const userId = req.user!.id;
+    const boardId = req.params.boardId;
+    const access = await getBoardAccess(userId, boardId);
+
+    if (access.status === "not_found") {
+      sendError(res, 404, "board_not_found");
+      return;
+    }
+    if (
+      access.status === "forbidden" ||
+      !canEditBoardContent(access.effectiveBoardRole, access.workspaceMembership?.role)
+    ) {
+      await auditAuthzDenied(req, "list.create", "Board", boardId);
+      sendError(res, 403, "forbidden");
+      return;
+    }
+
+    const siblings = sortByRank(
+      await prisma.list.findMany({ where: { boardId, archivedAt: null } }),
+    );
+    const neighbours = resolveInsertNeighbours(
+      siblings.map((l) => ({ id: l.id, rank: l.rank })),
+      parsed.data.afterListId,
+    );
+    if (!neighbours.ok) {
+      sendError(res, 400, "invalid_position");
+      return;
+    }
+
+    const list = await prisma.list.create({
+      data: {
+        boardId,
+        name: parsed.data.name,
+        rank: rankBetween(neighbours.prevRank, neighbours.nextRank),
+      },
+    });
+
+    await writeAudit({
+      actorId: userId,
+      action: AUDIT_ACTIONS.LIST_CREATE,
+      entityType: "List",
+      entityId: list.id,
+      ipAddress: req.ip ?? null,
+      metadataJson: { boardId },
+    });
+
+    const body: ListResponse = { list: toListDto(list) };
+    res.status(201).json(body);
   });
 
   // Update a board (board ADMIN, or workspace OWNER/ADMIN).

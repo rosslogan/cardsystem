@@ -1,4 +1,4 @@
-// trello-hipaa - Prisma schema
+// cardsystem - Prisma schema
 // PostgreSQL 16. All timestamps are UTC.
 //
 // PHI note: `Card.title`, `Card.description`, `Comment.body`,
@@ -137,17 +137,21 @@ model BoardMember {
 }
 
 /// Column within a board. `rank` is a fractional index (opaque sortable key).
+/// `archivedAt` is a soft-delete marker; archived lists are hidden from the
+/// board snapshot but retained for audit/history.
 model List {
-  id        String   @id @default(cuid())
-  boardId   String
-  name      String
-  rank      String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id         String    @id @default(cuid())
+  boardId    String
+  name       String
+  rank       String
+  archivedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
 
   board Board  @relation(fields: [boardId], references: [id], onDelete: Cascade)
   cards Card[]
 
+  @@index([boardId, archivedAt])
   @@index([boardId, rank])
 }
 
@@ -161,6 +165,7 @@ model Card {
   startDate   DateTime?
   dueDate     DateTime?
   rank        String
+  archivedAt  DateTime?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
@@ -171,6 +176,7 @@ model Card {
   comments    Comment[]
   attachments Attachment[]
 
+  @@index([listId, archivedAt])
   @@index([listId, rank])
   @@index([dueDate])
 }
