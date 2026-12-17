@@ -1,5 +1,6 @@
 import {
   AddBoardMemberSchema,
+  BoardFilterSchema,
   CreateBoardSchema,
   CreateListSchema,
   UpdateBoardSchema,
@@ -16,6 +17,7 @@ import { prisma } from "../db";
 import { toBoardDto, toBoardMemberDto, toCardDto, toLabelDto, toListDto } from "../dto";
 import { sendError, sendValidationError } from "../http";
 import { rankBetween, resolveInsertNeighbours, sortByRank } from "../rank";
+import { matchesFilter, resolveFilter, scopeOnlyFilter } from "../filter";
 import { createBoardLabelsRouter } from "./labels";
 import { requireAuth } from "../auth/middleware";
 
@@ -92,17 +94,25 @@ export function createBoardsRouter(config: AppConfig): Router {
       orderBy: { createdAt: "asc" },
     });
 
-    // Board snapshot: non-archived lists (rank ascending), each with its
-    // non-archived cards (rank ascending). Sorting happens in application code
-    // so ordering does not depend on the database collation.
+    const parsedFilter = BoardFilterSchema.safeParse(req.query);
+    if (!parsedFilter.success) {
+      sendValidationError(res, parsedFilter.error.issues);
+      return;
+    }
+    // Filter values may contain PHI; they are used for matching only and are
+    // never logged (the access log records method/path/status only).
+    const filter = resolveFilter(parsedFilter.data);
+
+    // Board snapshot: non-archived lists (rank ascending), each with its cards
+    // filtered in application code and ordered by rank - ordering does not
+    // depend on the database collation.
     const lists = sortByRank(
       await prisma.list.findMany({
         where: { boardId, archivedAt: null },
-        // The assignee include is written inline: spreading a shared constant
-        // here defeats Prisma's literal type inference for nested includes.
+        // Includes are written inline: spreading a shared constant here
+        // defeats Prisma's literal type inference for nested includes.
         include: {
           cards: {
-            where: { archivedAt: null },
             include: {
               assignees: { include: { user: true } },
               labels: { include: { label: true } },
@@ -113,6 +123,12 @@ export function createBoardsRouter(config: AppConfig): Router {
       }),
     );
 
+    const now = new Date();
+    const allCards = lists.flatMap((list) => list.cards);
+    const scope = scopeOnlyFilter(filter);
+    const totalCards = allCards.filter((card) => matchesFilter(card, scope, now)).length;
+    const matchedCards = allCards.filter((card) => matchesFilter(card, filter, now)).length;
+
     const boardLabels = await prisma.label.findMany({ where: { boardId } });
     boardLabels.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 
@@ -121,9 +137,12 @@ export function createBoardsRouter(config: AppConfig): Router {
       members: members.map(toBoardMemberDto),
       lists: lists.map((list) => ({
         ...toListDto(list),
-        cards: sortByRank(list.cards).map(toCardDto),
+        cards: sortByRank(list.cards.filter((card) => matchesFilter(card, filter, now))).map(
+          toCardDto,
+        ),
       })),
       labels: boardLabels.map(toLabelDto),
+      summary: { matchedCards, totalCards, active: filter.active },
     };
     res.status(200).json(body);
   });

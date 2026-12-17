@@ -32,6 +32,7 @@ import { describeApiError } from "../lib/errors";
 import { labelColorClass } from "../lib/labelColors";
 import CardModal, { dueStatus } from "./CardModal";
 import { progress } from "./CardChecklists";
+import FilterBar, { EMPTY_BOARD_FILTER, type BoardFilterValue } from "./FilterBar";
 
 type DragData =
   | { type: "list"; listId: string }
@@ -73,6 +74,16 @@ export default function BoardView({
   const [activeDrag, setActiveDrag] = useState<ActiveDrag | null>(null);
   const [mutating, setMutating] = useState(false);
 
+  // Filter state is debounced so typing in the search box does not fire a
+  // request per keystroke, while select/chip changes settle almost instantly.
+  const [filter, setFilter] = useState<BoardFilterValue>(EMPTY_BOARD_FILTER);
+  const [appliedFilter, setAppliedFilter] = useState<BoardFilterValue>(EMPTY_BOARD_FILTER);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setAppliedFilter(filter), 250);
+    return () => clearTimeout(timer);
+  }, [filter]);
+
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
@@ -80,11 +91,18 @@ export default function BoardView({
 
   const reload = useCallback(async () => {
     try {
-      setData(await getBoard(boardId));
+      setData(
+        await getBoard(boardId, {
+          q: appliedFilter.q.trim() || undefined,
+          labelIds: appliedFilter.labelIds,
+          assigneeIds: appliedFilter.assigneeIds,
+          dueFilter: appliedFilter.dueFilter,
+        }),
+      );
     } catch (err) {
       setError(describeApiError(err));
     }
-  }, [boardId]);
+  }, [boardId, appliedFilter]);
 
   useEffect(() => {
     void reload();
@@ -234,6 +252,15 @@ export default function BoardView({
           {error}
         </p>
       ) : null}
+
+      <FilterBar
+        value={filter}
+        onChange={setFilter}
+        onClear={() => setFilter(EMPTY_BOARD_FILTER)}
+        labels={data?.labels ?? []}
+        members={data?.members ?? []}
+        summary={data?.summary ?? null}
+      />
 
       <DndContext
         sensors={sensors}

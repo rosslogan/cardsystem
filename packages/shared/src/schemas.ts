@@ -393,6 +393,65 @@ export type ChecklistItemResponse = z.infer<typeof ChecklistItemResponseSchema>;
 export const OkResponseSchema = z.object({ ok: z.literal(true) });
 export type OkResponse = z.infer<typeof OkResponseSchema>;
 
+// ---------------------------------------------------------------------------
+// Board search & filtering (M2.2)
+// ---------------------------------------------------------------------------
+
+/** Due-date buckets offered by the board filter bar. */
+export const DueFilterSchema = z.enum(["overdue", "due_soon", "no_due_date", "has_due_date"]);
+export type DueFilter = z.infer<typeof DueFilterSchema>;
+
+const csvIds = z
+  .union([z.string(), z.array(z.string())])
+  .optional()
+  .transform((value) => {
+    if (value === undefined) return [] as string[];
+    const parts = Array.isArray(value) ? value : value.split(",");
+    return parts.map((part) => part.trim()).filter((part) => part.length > 0);
+  });
+
+/**
+ * Query-string filter accepted by `GET /api/boards/:boardId`.
+ * Every field is optional: with none supplied the route returns the full
+ * active snapshot, exactly as before.
+ */
+export const BoardFilterSchema = z.object({
+  /** Free-text match against card title/description. Never logged. */
+  q: z.string().trim().max(200).optional(),
+  labelIds: csvIds,
+  assigneeIds: csvIds,
+  dueFilter: DueFilterSchema.optional(),
+  includeArchived: z
+    .union([z.boolean(), z.string()])
+    .optional()
+    .transform((value) => value === true || value === "true"),
+});
+export type BoardFilter = z.infer<typeof BoardFilterSchema>;
+
+const ID_LIST_MAX = 50;
+const IdListSchema = z.array(IdSchema).max(ID_LIST_MAX);
+
+/** Normalised filter state used by the client and echoed in responses. */
+export const BoardFilterStateSchema = z.object({
+  q: z.string().max(200),
+  labelIds: IdListSchema,
+  assigneeIds: IdListSchema,
+  dueFilter: DueFilterSchema.nullable(),
+  includeArchived: z.boolean(),
+});
+export type BoardFilterState = z.infer<typeof BoardFilterStateSchema>;
+
+/** Match counts for the board filter bar. */
+export const BoardFilterSummarySchema = z.object({
+  /** Cards returned after filtering. */
+  matchedCards: z.number().int().nonnegative(),
+  /** Cards in scope before text/label/assignee/due filtering. */
+  totalCards: z.number().int().nonnegative(),
+  /** True when at least one filter narrowed the result. */
+  active: z.boolean(),
+});
+export type BoardFilterSummary = z.infer<typeof BoardFilterSummarySchema>;
+
 /** Card payload. `title`/`description` are user content and MUST never be
  * written to application logs. */
 export const CardDtoSchema = z.object({
@@ -477,6 +536,7 @@ export const BoardDetailResponseSchema = z.object({
   members: z.array(BoardMemberSchema),
   lists: z.array(ListWithCardsSchema),
   labels: z.array(LabelDtoSchema),
+  summary: BoardFilterSummarySchema,
 });
 export type BoardDetailResponse = z.infer<typeof BoardDetailResponseSchema>;
 

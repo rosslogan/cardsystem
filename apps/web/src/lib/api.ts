@@ -26,11 +26,13 @@ import {
   type BoardListResponse,
   type BoardMemberResponse,
   type BoardResponse,
+  type BoardFilterSummary,
   type CardDto,
   type CardResponse,
   type ChecklistItemDto,
   type ChecklistItemResponse,
   type ChecklistResponse,
+  type DueFilter,
   type HealthResponse,
   type LabelColor,
   type LabelListResponse,
@@ -187,8 +189,26 @@ export function createBoard(workspaceId: string, name: string): Promise<BoardRes
   });
 }
 
-export function getBoard(boardId: string): Promise<BoardDetailResponse> {
-  return requestJson(`/api/boards/${boardId}`, BoardDetailResponseSchema);
+export function getBoard(
+  boardId: string,
+  filter: {
+    q?: string;
+    labelIds?: string[];
+    assigneeIds?: string[];
+    dueFilter?: DueFilter | null;
+    includeArchived?: boolean;
+  } = {},
+): Promise<BoardDetailResponse> {
+  const params = new URLSearchParams();
+  if (filter.q) params.set("q", filter.q);
+  if (filter.labelIds && filter.labelIds.length > 0) params.set("labelIds", filter.labelIds.join(","));
+  if (filter.assigneeIds && filter.assigneeIds.length > 0) {
+    params.set("assigneeIds", filter.assigneeIds.join(","));
+  }
+  if (filter.dueFilter) params.set("dueFilter", filter.dueFilter);
+  if (filter.includeArchived) params.set("includeArchived", "true");
+  const query = params.toString();
+  return requestJson(`/api/boards/${boardId}${query ? `?${query}` : ""}`, BoardDetailResponseSchema);
 }
 
 export function updateBoard(boardId: string, name: string): Promise<BoardResponse> {
@@ -295,7 +315,7 @@ export function moveCard(
   });
 }
 
-export type { CardDto };
+export type { CardDto, BoardFilterSummary };
 
 // ---------------------------------------------------------------------------
 // Labels & checklists (M2.1)

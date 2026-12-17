@@ -19,7 +19,7 @@ implemented, verified, and committed.
 
 - [x] M2.0 — Card Detail Modal Core
 - [x] M2.1 — Labels & Checklists
-- [ ] M2.2 — Board Search & Filtering
+- [x] M2.2 — Board Search & Filtering
 
 ## Epic 3 — Realtime
 
