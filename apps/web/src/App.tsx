@@ -16,7 +16,11 @@ export default function App(): JSX.Element {
   }
 
   return (
-    <main className="mx-auto flex min-h-full max-w-5xl flex-col gap-8 p-8">
+    <main
+      className={`mx-auto flex min-h-full flex-col gap-6 p-4 sm:p-6 ${
+        openBoardId ? "max-w-7xl" : "max-w-5xl"
+      }`}
+    >
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">CardSystem</h1>

@@ -1,5 +1,6 @@
 import type { BoardFilterSummary, BoardMember, DueFilter, LabelDto } from "@cardsystem/shared";
-import { labelColorClass } from "../lib/labelColors";
+import { labelColorClass, labelPatternClass } from "../lib/labelColors";
+import { useColorblindMode } from "../lib/colorblind";
 
 export interface BoardFilterValue {
   q: string;
@@ -52,6 +53,7 @@ export default function FilterBar({
   summary: BoardFilterSummary | null;
 }): JSX.Element {
   const active = isFilterActive(value);
+  const colorblind = useColorblindMode();
 
   return (
     <section className="rounded-xl bg-white p-3 shadow-sm ring-1 ring-slate-200">
@@ -112,7 +114,12 @@ export default function FilterBar({
                     : "border-slate-300 text-slate-600 hover:bg-slate-50"
                 }`}
               >
-                <span className={`h-2.5 w-2.5 rounded-full ${labelColorClass(label.color)}`} />
+                <span
+                  aria-hidden="true"
+                  className={`h-2.5 w-2.5 ${
+                    colorblind ? `rounded-sm ${labelPatternClass(label.color)}` : "rounded-full"
+                  } ${labelColorClass(label.color)}`}
+                />
                 {label.name}
               </button>
             );

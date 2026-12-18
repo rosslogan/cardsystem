@@ -42,7 +42,8 @@ import {
 } from "../lib/api";
 import { describeApiError } from "../lib/errors";
 import { createBoardSocket } from "../lib/socket";
-import { labelColorClass } from "../lib/labelColors";
+import { labelColorClass, labelPatternClass } from "../lib/labelColors";
+import { setColorblindMode, useColorblindMode } from "../lib/colorblind";
 import CardModal, { dueStatus } from "./CardModal";
 import { progress } from "./CardChecklists";
 import ActivityFeed from "./ActivityFeed";
@@ -101,6 +102,7 @@ export default function BoardView({
   const [showActivity, setShowActivity] = useState(false);
   const [boardActivity, setBoardActivity] = useState<ActivityItemDto[]>([]);
   const [view, setView] = useState<"board" | "calendar" | "timeline">("board");
+  const colorblind = useColorblindMode();
 
   // Filter state is debounced so typing in the search box does not fire a
   // request per keystroke, while select/chip changes settle almost instantly.
@@ -388,7 +390,7 @@ export default function BoardView({
   }, [initialCardId, data, onInitialCardConsumed]);
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <button
@@ -403,7 +405,7 @@ export default function BoardView({
             {data ? data.board.name : "Loading board…"}
           </h2>
           {data ? (
-            <p className="text-xs text-slate-400" data-testid="board-connection">
+            <p className="text-xs text-slate-500" data-testid="board-connection">
               Role: {data.board.role ?? "workspace member"}
               {!canEdit ? " · read-only (drag-and-drop disabled)" : ""}
               {live ? " · live" : " · offline"}
@@ -411,21 +413,38 @@ export default function BoardView({
           ) : null}
         </div>
 
-        <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1 text-xs">
-          {(["board", "calendar", "timeline"] as const).map((value) => (
-            <button
-              key={value}
-              type="button"
-              data-testid={`board-view-${value}`}
-              aria-pressed={view === value}
-              onClick={() => setView(value)}
-              className={`rounded-md px-3 py-1.5 font-medium capitalize transition ${
-                view === value ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"
-              }`}
-            >
-              {value}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1 text-xs">
+            {(["board", "calendar", "timeline"] as const).map((value) => (
+              <button
+                key={value}
+                type="button"
+                data-testid={`board-view-${value}`}
+                aria-pressed={view === value}
+                onClick={() => setView(value)}
+                className={`rounded-md px-3 py-1.5 font-medium capitalize transition ${
+                  view === value ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"
+                }`}
+              >
+                {value}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            data-testid="colorblind-toggle"
+            aria-pressed={colorblind}
+            onClick={() => setColorblindMode(!colorblind)}
+            title="Overlay distinct patterns and text labels so label meaning never relies on colour alone"
+            className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+              colorblind
+                ? "border-indigo-600 bg-indigo-600 text-white"
+                : "border-slate-300 text-slate-600 hover:bg-slate-50"
+            }`}
+          >
+            <span aria-hidden="true">◨</span>
+            Pattern mode
+          </button>
         </div>
       </div>
 
@@ -496,7 +515,7 @@ export default function BoardView({
         onDragEnd={(event) => void onDragEnd(event)}
         onDragCancel={() => setActiveDrag(null)}
       >
-        <div className="flex items-start gap-4 overflow-x-auto pb-4">
+        <div className="flex items-start gap-2.5 overflow-x-auto rounded-2xl bg-gradient-to-br from-indigo-700 via-blue-700 to-sky-800 p-2.5 shadow-inner">
           <SortableContext
             items={(data?.lists ?? []).map((list) => `list:${list.id}`)}
             strategy={horizontalListSortingStrategy}
@@ -519,7 +538,7 @@ export default function BoardView({
 
         <DragOverlay dropAnimation={null}>
           {activeDrag ? (
-            <div className="rounded-lg bg-white px-3 py-2 text-sm shadow-lg ring-2 ring-slate-400">
+            <div className="rounded-lg bg-white px-2.5 py-1.5 text-sm shadow-lg ring-2 ring-indigo-500">
               {activeDrag.label}
             </div>
           ) : null}
@@ -634,7 +653,7 @@ function SortableListColumn(props: {
       style={style}
       data-testid="list-column"
       data-list-name={list.name}
-      className="flex w-72 shrink-0 flex-col gap-2 rounded-xl bg-slate-100 p-3 ring-1 ring-slate-200"
+      className="flex w-64 shrink-0 flex-col gap-1.5 rounded-xl bg-slate-100 p-2.5 shadow-sm ring-1 ring-slate-300"
     >
       <ListHeader
         list={list}
@@ -650,7 +669,7 @@ function SortableListColumn(props: {
         items={list.cards.map((card) => `card:${card.id}`)}
         strategy={verticalListSortingStrategy}
       >
-        <ul className="flex min-h-8 flex-col gap-2">
+        <ul className="board-column-scroll flex max-h-[70vh] min-h-8 flex-col gap-1.5 overflow-y-auto pr-0.5">
           {list.cards.map((card) => (
             <SortableCardItem
               key={card.id}
@@ -661,7 +680,7 @@ function SortableListColumn(props: {
             />
           ))}
           {list.cards.length === 0 ? (
-            <li className="rounded-lg px-3 py-4 text-center text-xs text-slate-400 ring-1 ring-dashed ring-slate-300">
+            <li className="rounded-lg px-3 py-4 text-center text-xs text-slate-500 ring-1 ring-dashed ring-slate-300">
               Drop cards here
             </li>
           ) : null}
@@ -723,7 +742,7 @@ function ListHeader({
     <div className="flex items-center justify-between gap-1">
       <button
         type="button"
-        className="shrink-0 cursor-grab rounded px-1 text-slate-400 transition hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
+        className="shrink-0 cursor-grab rounded px-1 text-slate-500 transition hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
         title="Drag to reorder list"
         aria-label={`Reorder list ${list.name}`}
         disabled={disabled}
@@ -735,7 +754,7 @@ function ListHeader({
       <button
         type="button"
         onClick={() => canEdit && setEditing(true)}
-        className="min-w-0 flex-1 truncate text-left text-sm font-semibold text-slate-700 hover:text-slate-900"
+        className="min-w-0 flex-1 truncate text-left text-sm font-semibold text-slate-800 hover:text-slate-950"
         title="Rename list"
       >
         {list.name}
@@ -744,7 +763,7 @@ function ListHeader({
         <button
           type="button"
           onClick={onArchive}
-          className="shrink-0 rounded px-1 text-xs text-slate-400 transition hover:text-red-600"
+          className="shrink-0 rounded px-1 text-xs text-slate-500 transition hover:text-red-600"
           title="Archive list"
           aria-label={`Archive list ${list.name}`}
         >
@@ -771,6 +790,7 @@ function SortableCardItem({
     data: { type: "card", cardId: card.id, listId } satisfies DragData,
     disabled,
   });
+  const colorblind = useColorblindMode();
 
   const style: CSSProperties = {
     transform: CSS.Transform.toString(transform),
@@ -779,12 +799,12 @@ function SortableCardItem({
   };
 
   const status = dueStatus(card);
-  const dueClass =
+  const dueChip =
     status === "overdue"
-      ? "font-medium text-red-600"
+      ? "bg-red-100 text-red-800 ring-red-300"
       : status === "due-soon"
-        ? "font-medium text-amber-600"
-        : "text-slate-400";
+        ? "bg-amber-100 text-amber-900 ring-amber-300"
+        : "bg-slate-100 text-slate-700 ring-slate-300";
 
   const checklistProgress = progress(card.checklists.flatMap((checklist) => checklist.items));
 
@@ -796,30 +816,46 @@ function SortableCardItem({
         data-testid="card"
         data-card-title={card.title}
         {...listeners}
-        className="w-full cursor-grab rounded-lg bg-white px-3 py-2 text-left text-sm shadow-sm ring-1 ring-slate-200 transition hover:ring-slate-400 active:cursor-grabbing"
+        className="w-full cursor-grab rounded-lg bg-white px-2.5 py-1.5 text-left text-sm shadow-sm ring-1 ring-slate-300 transition hover:ring-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 active:cursor-grabbing"
       >
         {card.labels.length > 0 ? (
-          <span className="mb-1 flex flex-wrap gap-1">
-            {card.labels.map((label) => (
-              <span
-                key={label.id}
-                title={label.name}
-                className={`h-2.5 w-6 rounded-full ${labelColorClass(label.color)}`}
-              />
-            ))}
+          <span className="mb-1 flex flex-wrap items-center gap-1">
+            {card.labels.map((label) =>
+              colorblind ? (
+                <span
+                  key={label.id}
+                  data-testid="card-label-chip"
+                  title={label.name}
+                  className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[10px] font-medium leading-none text-slate-700"
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`h-2.5 w-2.5 shrink-0 rounded-sm ${labelColorClass(label.color)} ${labelPatternClass(label.color)}`}
+                  />
+                  <span className="max-w-[6rem] truncate">{label.name}</span>
+                </span>
+              ) : (
+                <span
+                  key={label.id}
+                  title={label.name}
+                  className={`h-2.5 w-6 rounded-full ${labelColorClass(label.color)}`}
+                />
+              ),
+            )}
           </span>
         ) : null}
         <span className="block break-words">{card.title}</span>
         {card.assignees.length > 0 ? (
-          <span className="mt-1 block truncate text-xs text-slate-400">
+          <span className="mt-1 block truncate text-xs text-slate-500">
             {card.assignees.map((a) => a.name ?? a.email).join(", ")}
           </span>
         ) : null}
         {checklistProgress.total > 0 ? (
-          <span className="mt-1 flex items-center gap-1 text-xs text-slate-400">
+          <span className="mt-1 flex items-center gap-1 text-xs font-medium text-slate-600">
+            <span aria-hidden="true">☑</span>
             <span className="inline-block h-1.5 w-16 overflow-hidden rounded-full bg-slate-200 align-middle">
               <span
-                className="block h-full rounded-full bg-emerald-500"
+                className="block h-full rounded-full bg-emerald-600"
                 style={{ width: `${checklistProgress.percent}%` }}
               />
             </span>
@@ -827,9 +863,14 @@ function SortableCardItem({
           </span>
         ) : null}
         {card.dueDate ? (
-          <span className={`mt-1 block text-xs ${dueClass}`}>
+          <span
+            className={`mt-1 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-semibold ring-1 ${dueChip}`}
+          >
+            <span aria-hidden="true">
+              {status === "overdue" ? "⚠" : status === "due-soon" ? "◔" : "•"}
+            </span>
             due {card.dueDate.slice(0, 10)}
-            {status === "overdue" ? " · overdue" : status === "due-soon" ? " · due soon" : ""}
+            {status === "overdue" ? <span>· overdue</span> : status === "due-soon" ? <span>· due soon</span> : null}
           </span>
         ) : null}
       </button>
@@ -887,7 +928,7 @@ function AddListForm({ onCreate }: { onCreate: (name: string) => void }): JSX.El
   return (
     <form
       onSubmit={submit}
-      className="flex w-72 shrink-0 flex-col gap-2 rounded-xl bg-white p-3 ring-1 ring-dashed ring-slate-300"
+      className="flex w-64 shrink-0 flex-col gap-1.5 rounded-xl bg-white p-2.5 ring-1 ring-dashed ring-slate-300"
     >
       <input
         data-testid="add-list-input"

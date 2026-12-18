@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from "react";
 import type { CardDto, LabelColor, LabelDto } from "@cardsystem/shared";
 import { attachCardLabel, createLabel, deleteLabel, detachCardLabel, updateLabel } from "../lib/api";
-import { LABEL_COLOR_OPTIONS, labelColorClass } from "../lib/labelColors";
+import { LABEL_COLOR_OPTIONS, labelColorClass, labelPatternClass } from "../lib/labelColors";
+import { useColorblindMode } from "../lib/colorblind";
 import type { MutationRunner } from "../lib/runner";
 
 const chipClass =
@@ -23,6 +24,7 @@ export default function CardLabels({
   const [managing, setManaging] = useState(false);
   const [newName, setNewName] = useState("");
   const [newColor, setNewColor] = useState<LabelColor>("green");
+  const colorblind = useColorblindMode();
 
   const attachedIds = new Set(card.labels.map((label) => label.id));
   const available = boardLabels.filter((label) => !attachedIds.has(label.id));
@@ -51,7 +53,12 @@ export default function CardLabels({
                 className={`${chipClass} border-slate-200 bg-slate-50 text-slate-700 hover:border-red-300`}
                 title={canEdit ? "Remove label" : "Read-only"}
               >
-                <span className={`h-2.5 w-2.5 rounded-full ${labelColorClass(label.color)}`} />
+                <span
+                  aria-hidden="true"
+                  className={`h-2.5 w-2.5 ${
+                    colorblind ? `rounded-sm ${labelPatternClass(label.color)}` : "rounded-full"
+                  } ${labelColorClass(label.color)}`}
+                />
                 {label.name}
                 {canEdit ? <span className="text-slate-400">✕</span> : null}
               </button>
@@ -72,7 +79,13 @@ export default function CardLabels({
                   onClick={() => void runner.run(() => attachCardLabel(card.id, label.id))}
                   className={`${chipClass} border-dashed border-slate-300 text-slate-500 hover:bg-slate-50`}
                 >
-                  <span className={`h-2.5 w-2.5 rounded-full ${labelColorClass(label.color)}`} />+
+                  <span
+                    aria-hidden="true"
+                    className={`h-2.5 w-2.5 ${
+                      colorblind ? `rounded-sm ${labelPatternClass(label.color)}` : "rounded-full"
+                    } ${labelColorClass(label.color)}`}
+                  />
+                  +
                   {label.name}
                 </button>
               ))}
@@ -117,7 +130,11 @@ export default function CardLabels({
               <ul className="flex flex-col gap-2">
                 {boardLabels.map((label) => (
                   <li key={label.id} className="flex items-center gap-2">
-                    <span className={`h-3 w-3 shrink-0 rounded-full ${labelColorClass(label.color)}`} />
+                    <span
+                      className={`h-3 w-3 shrink-0 ${
+                        colorblind ? `rounded-sm ${labelPatternClass(label.color)}` : "rounded-full"
+                      } ${labelColorClass(label.color)}`}
+                    />
                     <input
                       className={`${inputClass} flex-1`}
                       defaultValue={label.name}

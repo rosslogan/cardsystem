@@ -3,8 +3,11 @@
 @tailwind utilities;
 
 /*
+ * Bootstrap styles.
+ *
  * No remote @font-face: we use the system UI stack declared in
- * tailwind.config.js. This keeps the page free of third-party requests.
+ * tailwind.config.js. This keeps the page free of third-party requests
+ * (strict zero-external-egress).
  */
 
 html,
@@ -16,6 +19,138 @@ body,
 body {
   margin: 0;
   -webkit-font-smoothing: antialiased;
-  background-color: #f8fafc;
+  background-color: #f1f5f9;
   color: #0f172a;
+}
+
+/* Clear, consistent keyboard focus on interactive controls. */
+button:focus-visible,
+a:focus-visible,
+[role="button"]:focus-visible {
+  outline: 2px solid #4f46e5; /* indigo-600 */
+  outline-offset: 2px;
+}
+
+/* Smooth, unobtrusive vertical scroll inside a list column. */
+.board-column-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(100, 116, 139, 0.5) transparent;
+}
+.board-column-scroll::-webkit-scrollbar {
+  width: 8px;
+}
+.board-column-scroll::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.5);
+  border-radius: 9999px;
+}
+
+/*
+ * Colourblind pattern mode.
+ *
+ * Each label colour maps to one distinct geometric pattern (see
+ * src/lib/labelColors.ts). Every pattern is dual-tone (light + dark strokes) so
+ * it reads on both light (yellow, sky) and dark (blue, green, slate) swatches,
+ * which means label meaning never relies on hue alone.
+ */
+.cb-pat-stripes {
+  background-image: repeating-linear-gradient(
+    45deg,
+    rgba(255, 255, 255, 0.85) 0 1.5px,
+    rgba(0, 0, 0, 0.3) 1.5px 3px,
+    transparent 3px 6px
+  );
+}
+.cb-pat-diag {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(0, 0, 0, 0.5) 0 2px,
+    rgba(255, 255, 255, 0.8) 2px 3.5px,
+    transparent 3.5px 7px
+  );
+}
+.cb-pat-bands {
+  background-image: repeating-linear-gradient(
+    90deg,
+    rgba(0, 0, 0, 0.45) 0 2.5px,
+    rgba(255, 255, 255, 0.8) 2.5px 4px,
+    transparent 4px 8px
+  );
+}
+.cb-pat-hlines {
+  background-image: repeating-linear-gradient(
+    0deg,
+    rgba(255, 255, 255, 0.85) 0 2px,
+    rgba(0, 0, 0, 0.35) 2px 3.5px,
+    transparent 3.5px 7px
+  );
+}
+.cb-pat-dots {
+  background-image: radial-gradient(
+    circle,
+    rgba(255, 255, 255, 0.95) 0 1px,
+    rgba(0, 0, 0, 0.4) 1px 1.7px,
+    transparent 1.7px
+  );
+  background-size: 6px 6px;
+}
+.cb-pat-crosshatch {
+  background-image: repeating-linear-gradient(
+      45deg,
+      rgba(255, 255, 255, 0.75) 0 1.5px,
+      transparent 1.5px 5px
+    ),
+    repeating-linear-gradient(
+      -45deg,
+      rgba(0, 0, 0, 0.45) 0 1.5px,
+      transparent 1.5px 5px
+    );
+}
+.cb-pat-grid {
+  background-image: linear-gradient(rgba(255, 255, 255, 0.8) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0, 0, 0, 0.5) 1px, transparent 1px);
+  background-size: 6px 6px;
+}
+.cb-pat-checker {
+  background-image: repeating-conic-gradient(
+    rgba(255, 255, 255, 0.9) 0% 25%,
+    rgba(0, 0, 0, 0.35) 0% 50%
+  );
+  background-size: 7px 7px;
+}
+.cb-pat-rings {
+  background-image: repeating-radial-gradient(
+    circle,
+    rgba(255, 255, 255, 0.9) 0 1px,
+    rgba(0, 0, 0, 0.35) 1px 2px,
+    transparent 2px 5px
+  );
+}
+.cb-pat-weave {
+  background-image: repeating-linear-gradient(
+      0deg,
+      rgba(255, 255, 255, 0.7) 0 1px,
+      transparent 1px 4px
+    ),
+    repeating-linear-gradient(
+      90deg,
+      rgba(0, 0, 0, 0.4) 0 1px,
+      transparent 1px 4px
+    );
+}
+.cb-pat-plaid {
+  background-image: repeating-linear-gradient(
+      0deg,
+      rgba(255, 255, 255, 0.6) 0 1.5px,
+      transparent 1.5px 5px
+    ),
+    repeating-linear-gradient(
+      90deg,
+      rgba(0, 0, 0, 0.45) 0 1.5px,
+      transparent 1.5px 5px
+    ),
+    repeating-linear-gradient(
+      45deg,
+      rgba(255, 255, 255, 0.35) 0 1px,
+      transparent 1px 6px
+    );
 }
