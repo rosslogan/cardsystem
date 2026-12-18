@@ -515,7 +515,7 @@ export default function BoardView({
         onDragEnd={(event) => void onDragEnd(event)}
         onDragCancel={() => setActiveDrag(null)}
       >
-        <div className="flex items-start gap-2.5 overflow-x-auto rounded-2xl bg-gradient-to-br from-indigo-700 via-blue-700 to-sky-800 p-2.5 shadow-inner">
+        <div className="board-scroll-x flex items-start gap-2.5 overflow-x-auto rounded-2xl bg-gradient-to-br from-indigo-700 via-blue-700 to-sky-800 p-2.5 shadow-inner">
           <SortableContext
             items={(data?.lists ?? []).map((list) => `list:${list.id}`)}
             strategy={horizontalListSortingStrategy}

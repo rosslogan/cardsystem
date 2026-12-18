@@ -31,17 +31,76 @@ a:focus-visible,
   outline-offset: 2px;
 }
 
-/* Smooth, unobtrusive vertical scroll inside a list column. */
-.board-column-scroll {
+/*
+ * Rounded pill scrollbars.
+ *
+ * `.board-scroll-x` styles the board's horizontal canvas (which sits on the
+ * saturated board backdrop), `.board-column-scroll` styles a list column's
+ * vertical scroller (which sits on light-neutral columns). Both share a sleek
+ * translucent rounded-pill look via the WebKit pseudo-elements, with Firefox's
+ * standard `scrollbar-width`/`scrollbar-color` fallback. Default arrow buttons
+ * are removed on both axes.
+ */
+
+/* --- Horizontal board scrollbar ---------------------------------------- */
+.board-scroll-x {
+  /* Firefox: thumb + track. */
   scrollbar-width: thin;
-  scrollbar-color: rgba(100, 116, 139, 0.5) transparent;
+  scrollbar-color: rgba(226, 232, 240, 0.6) rgba(255, 255, 255, 0.15);
+}
+.board-scroll-x::-webkit-scrollbar {
+  height: 12px;
+}
+.board-scroll-x::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.15);
+  border-radius: 9999px;
+}
+.board-scroll-x::-webkit-scrollbar-thumb {
+  /* Transparent border + content-box clip gives the pill some breathing room. */
+  background-color: rgba(226, 232, 240, 0.6);
+  border: 3px solid transparent;
+  background-clip: content-box;
+  border-radius: 9999px;
+}
+.board-scroll-x::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(248, 250, 252, 0.9);
+}
+.board-scroll-x::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* --- Vertical list-column scrollbar ------------------------------------ */
+.board-column-scroll {
+  /* Firefox: darker slate thumb on the light column surface. */
+  scrollbar-width: thin;
+  scrollbar-color: rgba(71, 85, 105, 0.5) rgba(148, 163, 184, 0.2);
 }
 .board-column-scroll::-webkit-scrollbar {
-  width: 8px;
+  width: 10px;
+}
+.board-column-scroll::-webkit-scrollbar-track {
+  background: rgba(148, 163, 184, 0.2);
+  border-radius: 9999px;
 }
 .board-column-scroll::-webkit-scrollbar-thumb {
-  background: rgba(100, 116, 139, 0.5);
+  background-color: rgba(71, 85, 105, 0.5);
+  border: 2px solid transparent;
+  background-clip: content-box;
   border-radius: 9999px;
+}
+.board-column-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(51, 65, 85, 0.8);
+}
+.board-column-scroll::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* --- Remove default arrow buttons on both axes ------------------------- */
+.board-scroll-x::-webkit-scrollbar-button,
+.board-column-scroll::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 /*
