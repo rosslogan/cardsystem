@@ -19,6 +19,7 @@ import {
   closestCorners,
   useSensor,
   useSensors,
+  useDroppable,
   type DragEndEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
@@ -140,6 +141,7 @@ export default function BoardView({
   const [openListMenuId, setOpenListMenuId] = useState<string | null>(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [showAutomations, setShowAutomations] = useState(false);
+  const [showBoardMenu, setShowBoardMenu] = useState(false);
 
   const reloadArchived = useCallback(async () => {
     try {
@@ -377,6 +379,10 @@ export default function BoardView({
           setOpenListMenuId(null);
           return;
         }
+        if (showBoardMenu) {
+          setShowBoardMenu(false);
+          return;
+        }
         if (showAutomations) {
           setShowAutomations(false);
           return;
@@ -410,7 +416,7 @@ export default function BoardView({
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [openCardId, openListMenuId, showArchived, showAutomations, showShortcuts, canEdit]);
+  }, [openCardId, openListMenuId, showArchived, showAutomations, showBoardMenu, showShortcuts, canEdit]);
 
   /**
    * Calendar/timeline reschedule: optimistically move the card's span, then
@@ -546,31 +552,40 @@ export default function BoardView({
   }, [initialCardId, data, onInitialCardConsumed]);
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <button
-            type="button"
-            onClick={onBack}
-            data-testid="back-to-dashboard"
-            className="text-sm font-medium text-slate-500 transition hover:text-slate-900"
-          >
-            ← Back to dashboard
-          </button>
-          <h2 className="mt-1 text-xl font-semibold" data-testid="board-name">
-            {data ? data.board.name : "Loading board…"}
-          </h2>
-          {data ? (
-            <p className="text-xs text-slate-500" data-testid="board-connection">
-              Role: {data.board.role ?? "workspace member"}
-              {!canEdit ? " · read-only (drag-and-drop disabled)" : ""}
-              {live ? " · live" : " · offline"}
-            </p>
-          ) : null}
-        </div>
+    <div
+      className="flex h-full min-h-0 flex-col"
+      style={
+        {
+          backgroundImage: `linear-gradient(135deg, ${theme.backdrop[0]}, ${theme.backdrop[1]}, ${theme.backdrop[2]})`,
+          "--board-scroll-track": theme.scrollTrack,
+          "--board-scroll-thumb": theme.scrollThumb,
+          "--board-scroll-thumb-hover": theme.scrollThumbHover,
+        } as CSSProperties
+      }
+    >
+      {/* Row 1: navigation, title, view switch and the board menu. */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 pt-2 text-white">
+        <button
+          type="button"
+          onClick={onBack}
+          data-testid="back-to-dashboard"
+          className="rounded px-1 text-sm font-medium text-white/80 transition hover:text-white"
+        >
+          ← Boards
+        </button>
+        <h2 className="text-base font-semibold" data-testid="board-name">
+          {data ? data.board.name : "Loading board…"}
+        </h2>
+        {data ? (
+          <span className="text-xs text-white/70" data-testid="board-connection">
+            Role: {data.board.role ?? "workspace member"}
+            {!canEdit ? " · read-only" : ""}
+            {live ? " · live" : " · offline"}
+          </span>
+        ) : null}
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1 text-xs">
+        <div className="ml-auto flex items-center gap-2">
+          <div className="flex items-center gap-1 rounded-lg bg-white/90 p-0.5 text-xs">
             {(["board", "calendar", "timeline"] as const).map((value) => (
               <button
                 key={value}
@@ -578,7 +593,7 @@ export default function BoardView({
                 data-testid={`board-view-${value}`}
                 aria-pressed={view === value}
                 onClick={() => setView(value)}
-                className={`rounded-md px-3 py-1.5 font-medium capitalize transition ${
+                className={`rounded-md px-2.5 py-1 font-medium capitalize transition ${
                   view === value ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"
                 }`}
               >
@@ -586,179 +601,203 @@ export default function BoardView({
               </button>
             ))}
           </div>
-          <button
-            type="button"
-            data-testid="colorblind-toggle"
-            aria-pressed={colorblind}
-            onClick={() => setColorblindMode(!colorblind)}
-            title="Overlay distinct patterns and text labels so label meaning never relies on colour alone"
-            className={`flex items-center gap-1.5 rounded-lg border-2 px-2.5 py-1.5 text-xs font-semibold transition ${
-              colorblind
-                ? "border-indigo-700 bg-indigo-600 text-white shadow-sm"
-                : "border-slate-400 bg-white text-slate-700 hover:bg-slate-100"
-            }`}
-          >
-            <span
-              aria-hidden="true"
-              className={`h-3 w-3 rounded-sm ${
-                colorblind ? "cb-pat-diag bg-indigo-300" : "border border-slate-400"
-              }`}
-            />
-            {colorblind ? "Pattern mode: on" : "Pattern mode: off"}
-          </button>
-          <button
-            type="button"
-            data-testid="density-toggle"
-            aria-pressed={roomy}
-            onClick={() => setDensityMode(roomy ? "compact" : "comfortable")}
-            title="Toggle compact and comfortable spacing"
-            className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-50"
-          >
-            {roomy ? "Comfortable" : "Compact"}
-          </button>
-          <button
-            type="button"
-            data-testid="archived-toggle"
-            aria-pressed={showArchived}
-            onClick={() => setShowArchived((value) => !value)}
-            title="Show archived cards and lists"
-            className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
-              showArchived
-                ? "border-slate-900 bg-slate-900 text-white"
-                : "border-slate-300 text-slate-600 hover:bg-slate-50"
-            }`}
-          >
-            Archived
-          </button>
-          <button
-            type="button"
-            data-testid="shortcuts-toggle"
-            aria-pressed={showShortcuts}
-            onClick={() => setShowShortcuts((value) => !value)}
-            title="Keyboard shortcuts"
-            aria-label="Keyboard shortcuts"
-            className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-50"
-          >
-            ?
-          </button>
-          <button
-            type="button"
-            data-testid="automations-toggle"
-            aria-pressed={showAutomations}
-            onClick={() => setShowAutomations((value) => !value)}
-            title="Board automations"
-            className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
-              showAutomations
-                ? "border-slate-900 bg-slate-900 text-white"
-                : "border-slate-300 text-slate-600 hover:bg-slate-50"
-            }`}
-          >
-            Automations
-          </button>
-          <a
-            data-testid="board-export-json"
-            href={`/api/boards/${boardId}/export?format=json`}
-            download
-            className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-50"
-          >
-            Export JSON
-          </a>
-          <a
-            data-testid="board-export-csv"
-            href={`/api/boards/${boardId}/export?format=csv`}
-            download
-            className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-50"
-          >
-            Export CSV
-          </a>
-          <div className="flex items-center gap-1.5 rounded-lg border border-slate-300 px-2 py-1 text-xs text-slate-600">
-            <label htmlFor="board-theme-select" className="font-medium">
-              Theme
-            </label>
-            <select
-              id="board-theme-select"
-              data-testid="board-theme-select"
-              aria-label="Board theme"
-              value={themeId}
-              disabled={!canManageTheme}
-              onChange={(event) => {
-                const next = event.target.value;
-                setThemeId(next);
-                void run(() =>
-                  updateBoardTheme(boardId, {
-                    theme: next as BoardTheme["id"],
-                    customAccentHex: customAccent,
-                  }),
-                );
-              }}
-              className="rounded border-0 bg-transparent text-xs focus:outline-none disabled:opacity-60"
+          <div className="relative">
+            <button
+              type="button"
+              data-testid="board-menu-toggle"
+              aria-haspopup="menu"
+              aria-expanded={showBoardMenu}
+              onClick={() => setShowBoardMenu((value) => !value)}
+              title="Board controls"
+              className="rounded-lg border border-white/30 bg-white/10 px-2.5 py-1.5 text-xs font-medium text-white transition hover:bg-white/20"
             >
-              {BOARD_THEMES.map((preset) => (
-                <option key={preset.id} value={preset.id}>
-                  {preset.label}
-                </option>
-              ))}
-            </select>
-            <span
-              aria-hidden="true"
-              className="h-3.5 w-3.5 rounded-full border border-slate-300"
-              style={{ backgroundColor: theme.accent }}
-            />
-            <label htmlFor="board-theme-accent" className="sr-only">
-              Custom accent colour
-            </label>
-            <input
-              id="board-theme-accent"
-              data-testid="board-theme-accent"
-              type="color"
-              aria-label="Custom accent colour"
-              value={customAccent ?? theme.accent}
-              disabled={!canManageTheme}
-              onChange={(event) => {
-                const hex = event.target.value;
-                setCustomAccent(hex);
-                void run(() =>
-                  updateBoardTheme(boardId, {
-                    theme: themeId as BoardTheme["id"],
-                    customAccentHex: hex,
-                  }),
-                );
-              }}
-              className="h-5 w-5 cursor-pointer rounded border border-slate-300 bg-transparent p-0 disabled:opacity-60"
-            />
-            {customAccent ? (
-              <button
-                type="button"
-                disabled={!canManageTheme}
-                onClick={() => {
-                  setCustomAccent(null);
-                  void run(() =>
-                    updateBoardTheme(boardId, {
-                      theme: themeId as BoardTheme["id"],
-                      customAccentHex: null,
-                    }),
-                  );
-                }}
-                className="rounded px-1 text-slate-400 transition hover:text-slate-900 disabled:opacity-40"
-                aria-label="Reset accent to theme default"
-                title="Reset accent"
+              ⋯ Menu
+            </button>
+            {showBoardMenu ? (
+              <div
+                data-testid="board-menu"
+                role="menu"
+                className="absolute right-0 z-30 mt-1 flex w-72 flex-col gap-2 rounded-lg bg-white p-3 text-sm text-slate-700 shadow-xl ring-1 ring-slate-200"
               >
-                ✕
-              </button>
+                <button
+                  type="button"
+                  data-testid="colorblind-toggle"
+                  aria-pressed={colorblind}
+                  onClick={() => setColorblindMode(!colorblind)}
+                  title="Overlay distinct patterns and text labels so label meaning never relies on colour alone"
+                  className={`flex items-center gap-1.5 rounded-lg border-2 px-2.5 py-1.5 text-xs font-semibold transition ${
+                    colorblind
+                      ? "border-indigo-700 bg-indigo-600 text-white shadow-sm"
+                      : "border-slate-400 bg-white text-slate-700 hover:bg-slate-100"
+                  }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`h-3 w-3 rounded-sm ${
+                      colorblind ? "cb-pat-diag bg-indigo-300" : "border border-slate-400"
+                    }`}
+                  />
+                  {colorblind ? "Pattern mode: on" : "Pattern mode: off"}
+                </button>
+                <button
+                  type="button"
+                  data-testid="density-toggle"
+                  aria-pressed={roomy}
+                  onClick={() => setDensityMode(roomy ? "compact" : "comfortable")}
+                  title="Toggle compact and comfortable spacing"
+                  className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-50"
+                >
+                  {roomy ? "Comfortable" : "Compact"}
+                </button>
+                <button
+                  type="button"
+                  data-testid="archived-toggle"
+                  aria-pressed={showArchived}
+                  onClick={() => setShowArchived((value) => !value)}
+                  title="Show archived cards and lists"
+                  className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                    showArchived
+                      ? "border-slate-900 bg-slate-900 text-white"
+                      : "border-slate-300 text-slate-600 hover:bg-slate-50"
+                  }`}
+                >
+                  Archived
+                </button>
+                <button
+                  type="button"
+                  data-testid="automations-toggle"
+                  aria-pressed={showAutomations}
+                  onClick={() => setShowAutomations((value) => !value)}
+                  title="Board automations"
+                  className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                    showAutomations
+                      ? "border-slate-900 bg-slate-900 text-white"
+                      : "border-slate-300 text-slate-600 hover:bg-slate-50"
+                  }`}
+                >
+                  Automations
+                </button>
+                <button
+                  type="button"
+                  data-testid="shortcuts-toggle"
+                  aria-pressed={showShortcuts}
+                  onClick={() => setShowShortcuts((value) => !value)}
+                  title="Keyboard shortcuts"
+                  aria-label="Keyboard shortcuts"
+                  className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-50"
+                >
+                  Keyboard shortcuts (?)
+                </button>
+                <div className="flex gap-2">
+                  <a
+                    data-testid="board-export-json"
+                    href={`/api/boards/${boardId}/export?format=json`}
+                    download
+                    className="flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-center text-xs font-medium text-slate-600 transition hover:bg-slate-50"
+                  >
+                    Export JSON
+                  </a>
+                  <a
+                    data-testid="board-export-csv"
+                    href={`/api/boards/${boardId}/export?format=csv`}
+                    download
+                    className="flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-center text-xs font-medium text-slate-600 transition hover:bg-slate-50"
+                  >
+                    Export CSV
+                  </a>
+                </div>
+                <div className="flex items-center gap-1.5 rounded-lg border border-slate-300 px-2 py-1 text-xs text-slate-600">
+                  <label htmlFor="board-theme-select" className="font-medium">
+                    Theme
+                  </label>
+                  <select
+                    id="board-theme-select"
+                    data-testid="board-theme-select"
+                    aria-label="Board theme"
+                    value={themeId}
+                    disabled={!canManageTheme}
+                    onChange={(event) => {
+                      const next = event.target.value;
+                      setThemeId(next);
+                      void run(() =>
+                        updateBoardTheme(boardId, {
+                          theme: next as BoardTheme["id"],
+                          customAccentHex: customAccent,
+                        }),
+                      );
+                    }}
+                    className="rounded border-0 bg-transparent text-xs focus:outline-none disabled:opacity-60"
+                  >
+                    {BOARD_THEMES.map((preset) => (
+                      <option key={preset.id} value={preset.id}>
+                        {preset.label}
+                      </option>
+                    ))}
+                  </select>
+                  <span
+                    aria-hidden="true"
+                    className="h-3.5 w-3.5 rounded-full border border-slate-300"
+                    style={{ backgroundColor: theme.accent }}
+                  />
+                  <label htmlFor="board-theme-accent" className="sr-only">
+                    Custom accent colour
+                  </label>
+                  <input
+                    id="board-theme-accent"
+                    data-testid="board-theme-accent"
+                    type="color"
+                    aria-label="Custom accent colour"
+                    value={customAccent ?? theme.accent}
+                    disabled={!canManageTheme}
+                    onChange={(event) => {
+                      const hex = event.target.value;
+                      setCustomAccent(hex);
+                      void run(() =>
+                        updateBoardTheme(boardId, {
+                          theme: themeId as BoardTheme["id"],
+                          customAccentHex: hex,
+                        }),
+                      );
+                    }}
+                    className="h-5 w-5 cursor-pointer rounded border border-slate-300 bg-transparent p-0 disabled:opacity-60"
+                  />
+                  {customAccent ? (
+                    <button
+                      type="button"
+                      disabled={!canManageTheme}
+                      onClick={() => {
+                        setCustomAccent(null);
+                        void run(() =>
+                          updateBoardTheme(boardId, {
+                            theme: themeId as BoardTheme["id"],
+                            customAccentHex: null,
+                          }),
+                        );
+                      }}
+                      className="rounded px-1 text-slate-400 transition hover:text-slate-900 disabled:opacity-40"
+                      aria-label="Reset accent to theme default"
+                      title="Reset accent"
+                    >
+                      ✕
+                    </button>
+                  ) : null}
+                </div>
+              </div>
             ) : null}
           </div>
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2" data-testid="board-presence">
-        <span className="text-xs font-medium text-slate-400">
+      {/* Row 2: presence, activity and the collapsible filter bar. */}
+      <div className="flex flex-wrap items-center gap-2 px-3 py-1.5" data-testid="board-presence">
+        <span className="text-xs font-medium text-white/70">
           {viewers.length === 1 ? "1 viewer" : `${viewers.length} viewers`}
         </span>
         {viewers.map((viewer) => (
           <span
             key={viewer.userId}
             data-testid="presence-pill"
-            className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600 ring-1 ring-slate-200"
+            className="inline-flex items-center gap-1 rounded-full bg-white/85 px-2 py-0.5 text-xs text-slate-700 ring-1 ring-white/40"
             title={viewer.role ?? undefined}
           >
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
@@ -770,11 +809,12 @@ export default function BoardView({
           type="button"
           data-testid="activity-toggle"
           onClick={() => setShowActivity((value) => !value)}
-          className="ml-auto rounded-lg border border-slate-300 px-3 py-1 text-xs font-medium text-slate-600 transition hover:bg-slate-50"
+          className="ml-auto rounded-lg border border-white/30 bg-white/10 px-2.5 py-1 text-xs font-medium text-white transition hover:bg-white/20"
         >
           {showActivity ? "Hide activity" : "Activity"}
         </button>
       </div>
+
 
       {error ? (
         <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
@@ -932,17 +972,9 @@ export default function BoardView({
         onDragCancel={() => setActiveDrag(null)}
       >
         <div
-          className={`board-scroll-x flex items-start overflow-x-auto rounded-2xl shadow-inner ${
+          className={`board-scroll-x flex min-h-0 flex-1 items-start overflow-x-auto ${
             roomy ? "gap-4 p-4" : "gap-2.5 p-2.5"
           }`}
-          style={
-            {
-              backgroundImage: `linear-gradient(135deg, ${theme.backdrop[0]}, ${theme.backdrop[1]}, ${theme.backdrop[2]})`,
-              "--board-scroll-track": theme.scrollTrack,
-              "--board-scroll-thumb": theme.scrollThumb,
-              "--board-scroll-thumb-hover": theme.scrollThumbHover,
-            } as CSSProperties
-          }
         >
           <SortableContext
             items={(data?.lists ?? []).map((list) => `list:${list.id}`)}
@@ -1143,6 +1175,9 @@ function SortableListColumn(props: {
   onOpenCard: (cardId: string) => void;
 }): JSX.Element {
   const { list, theme, roomy, disabled, canEdit } = props;
+  // Highlight the column body while a card hovers over it (replaces the old
+  // static "drop here" filler box).
+  const { setNodeRef: setDropRef, isOver } = useDroppable({ id: `drop:${list.id}` });
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: `list:${list.id}`,
     data: { type: "list", listId: list.id } satisfies DragData,
@@ -1186,9 +1221,10 @@ function SortableListColumn(props: {
         strategy={verticalListSortingStrategy}
       >
         <ul
-          className={`board-column-scroll flex max-h-[70vh] min-h-8 flex-col overflow-y-auto pr-0.5 ${
+          ref={setDropRef}
+          className={`board-column-scroll flex max-h-[70vh] min-h-8 flex-col overflow-y-auto rounded-lg pr-0.5 ${
             roomy ? "gap-2.5" : "gap-1.5"
-          }`}
+          } ${isOver ? "ring-2 ring-indigo-400" : ""}`}
         >
           {list.cards.map((card) => (
             <SortableCardItem
@@ -1201,11 +1237,6 @@ function SortableListColumn(props: {
               onOpen={props.onOpenCard}
             />
           ))}
-          {list.cards.length === 0 ? (
-            <li className="rounded-lg px-3 py-4 text-center text-xs text-slate-500 ring-1 ring-dashed ring-slate-300">
-              Drop cards here
-            </li>
-          ) : null}
         </ul>
       </SortableContext>
 
