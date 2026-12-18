@@ -25,6 +25,7 @@ import { createCardAttachmentsRouter } from "./attachments";
 import { removeStoredObjects, type StorageProvider } from "../storage";
 import { recordActivity } from "../activity";
 import { notifyNewMentions } from "../notifications";
+import { safeRunAutomationTriggers } from "../automations";
 
 export function createCardsRouter(config: AppConfig, storage: StorageProvider): Router {
   const router = Router();
@@ -283,6 +284,15 @@ export function createCardsRouter(config: AppConfig, storage: StorageProvider): 
         activity: moveActivity,
       });
     }
+
+    // Event trigger: a card landed in a list.
+    await safeRunAutomationTriggers({
+      type: "CARD_MOVED_TO_LIST",
+      boardId: access.board.id,
+      cardId,
+      toListId: targetListId,
+      actorId: userId,
+    });
 
     const body: CardResponse = { card: toCardDto(updated) };
     res.status(200).json(body);

@@ -1,6 +1,7 @@
 import type {
   ActivityLog,
   Attachment,
+  AutomationRule,
   Board,
   BoardMember,
   Card,
@@ -21,6 +22,7 @@ import { Prisma } from "@prisma/client";
 import type {
   ActivityItemDto,
   AttachmentDto,
+  AutomationRuleDto,
   Board as BoardDto,
   BoardMember as BoardMemberDto,
   CardAssigneeDto,
@@ -87,6 +89,23 @@ export function toUserPreferenceDto(pref: UserPreference): UserPreferenceDto {
     colorblindPatternMode: pref.colorblindPatternMode,
     densityMode: pref.densityMode as UserPreferenceDto["densityMode"],
     uiOverrides: overrides,
+  };
+}
+
+/** Automation rule row -> API DTO (JSON configs pass through unchanged). */
+export function toAutomationRuleDto(rule: AutomationRule): AutomationRuleDto {
+  return {
+    id: rule.id,
+    boardId: rule.boardId,
+    name: rule.name,
+    enabled: rule.enabled,
+    triggerType: rule.triggerType as AutomationRuleDto["triggerType"],
+    triggerConfig: (rule.triggerConfigJson ?? {}) as AutomationRuleDto["triggerConfig"],
+    actionType: rule.actionType as AutomationRuleDto["actionType"],
+    actionConfig: (rule.actionConfigJson ?? {}) as AutomationRuleDto["actionConfig"],
+    createdById: rule.createdById,
+    createdAt: rule.createdAt.toISOString(),
+    updatedAt: rule.updatedAt.toISOString(),
   };
 }
 

@@ -16,6 +16,7 @@ import { prisma } from "../db";
 import { cardInclude, toCardDto, toLabelDto } from "../dto";
 import { sendError, sendValidationError } from "../http";
 import { requireAuth } from "../auth/middleware";
+import { safeRunAutomationTriggers } from "../automations";
 import { emitToBoard } from "../realtime";
 
 export function createLabelsRouter(config: AppConfig): Router {
@@ -256,6 +257,16 @@ export function createCardLabelsRouter(config: AppConfig): Router {
       boardId: access.board.id,
       card: body.card,
     });
+    if (!existing) {
+      // Event trigger: a label was added to a card.
+      await safeRunAutomationTriggers({
+        type: "LABEL_ADDED",
+        boardId: access.board.id,
+        cardId,
+        labelId: label.id,
+        actorId: userId,
+      });
+    }
     res.status(existing ? 200 : 201).json(body);
   });
 

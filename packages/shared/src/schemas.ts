@@ -729,6 +729,153 @@ export const MoveAllCardsResponseSchema = z.object({
 export type MoveAllCardsResponse = z.infer<typeof MoveAllCardsResponseSchema>;
 
 // ---------------------------------------------------------------------------
+// Bounded trigger -> action automations (M4.1)
+// ---------------------------------------------------------------------------
+
+export const AUTOMATION_TRIGGER_TYPES = [
+  "CARD_MOVED_TO_LIST",
+  "LABEL_ADDED",
+  "CHECKLIST_COMPLETED",
+  "DUE_DATE_OVERDUE",
+  "DUE_DATE_APPROACHING",
+] as const;
+export const AutomationTriggerTypeSchema = z.enum(AUTOMATION_TRIGGER_TYPES);
+export type AutomationTriggerType = z.infer<typeof AutomationTriggerTypeSchema>;
+
+export const AUTOMATION_ACTION_TYPES = [
+  "ADD_LABEL",
+  "REMOVE_LABEL",
+  "ASSIGN_MEMBER",
+  "MOVE_CARD_TO_LIST",
+  "ARCHIVE_CARD",
+  "POST_SYSTEM_COMMENT",
+] as const;
+export const AutomationActionTypeSchema = z.enum(AUTOMATION_ACTION_TYPES);
+export type AutomationActionType = z.infer<typeof AutomationActionTypeSchema>;
+
+/** Trigger config: structural ids / numbers only (never content). */
+export const AutomationTriggerConfigSchema = z
+  .object({
+    listId: IdSchema.optional(),
+    labelId: IdSchema.optional(),
+    dueWithinDays: z.number().int().min(1).max(30).optional(),
+  })
+  .strict();
+export type AutomationTriggerConfig = z.infer<typeof AutomationTriggerConfigSchema>;
+
+/** Action config: structural ids plus an optional fixed comment template. */
+export const AutomationActionConfigSchema = z
+  .object({
+    labelId: IdSchema.optional(),
+    userId: IdSchema.optional(),
+    listId: IdSchema.optional(),
+    commentTemplate: z.string().trim().min(1).max(280).optional(),
+  })
+  .strict();
+export type AutomationActionConfig = z.infer<typeof AutomationActionConfigSchema>;
+
+/** Cross-field config check shared by the API and the web client. */
+export function checkTriggerConfig(
+  type: AutomationTriggerType,
+  config: AutomationTriggerConfig,
+): string | null {
+  if (type === "CARD_MOVED_TO_LIST" && !config.listId) return "listId is required";
+  if (type === "LABEL_ADDED" && !config.labelId) return "labelId is required";
+  if (type === "DUE_DATE_APPROACHING" && config.dueWithinDays === undefined) {
+    return "dueWithinDays is required";
+  }
+  return null;
+}
+
+export function checkActionConfig(
+  type: AutomationActionType,
+  config: AutomationActionConfig,
+): string | null {
+  if ((type === "ADD_LABEL" || type === "REMOVE_LABEL") && !config.labelId) {
+    return "labelId is required";
+  }
+  if (type === "ASSIGN_MEMBER" && !config.userId) return "userId is required";
+  if (type === "MOVE_CARD_TO_LIST" && !config.listId) return "listId is required";
+  if (type === "POST_SYSTEM_COMMENT" && !config.commentTemplate) {
+    return "commentTemplate is required";
+  }
+  return null;
+}
+
+export const AutomationRuleDtoSchema = z.object({
+  id: IdSchema,
+  boardId: IdSchema,
+  name: z.string(),
+  enabled: z.boolean(),
+  triggerType: AutomationTriggerTypeSchema,
+  triggerConfig: AutomationTriggerConfigSchema,
+  actionType: AutomationActionTypeSchema,
+  actionConfig: AutomationActionConfigSchema,
+  createdById: IdSchema.nullable(),
+  createdAt: TimestampSchema,
+  updatedAt: TimestampSchema,
+});
+export type AutomationRuleDto = z.infer<typeof AutomationRuleDtoSchema>;
+
+export const AutomationRuleListResponseSchema = z.object({
+  automations: z.array(AutomationRuleDtoSchema),
+});
+export type AutomationRuleListResponse = z.infer<typeof AutomationRuleListResponseSchema>;
+
+export const AutomationRuleResponseSchema = z.object({ automation: AutomationRuleDtoSchema });
+export type AutomationRuleResponse = z.infer<typeof AutomationRuleResponseSchema>;
+
+export const CreateAutomationRuleSchema = z
+  .object({
+    name: z.string().trim().min(1).max(120),
+    enabled: z.boolean().optional(),
+    triggerType: AutomationTriggerTypeSchema,
+    triggerConfig: AutomationTriggerConfigSchema,
+    actionType: AutomationActionTypeSchema,
+    actionConfig: AutomationActionConfigSchema,
+  })
+  .superRefine((value, ctx) => {
+    const triggerIssue = checkTriggerConfig(value.triggerType, value.triggerConfig);
+    if (triggerIssue) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["triggerConfig"], message: triggerIssue });
+    const actionIssue = checkActionConfig(value.actionType, value.actionConfig);
+    if (actionIssue) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["actionConfig"], message: actionIssue });
+  });
+export type CreateAutomationRuleInput = z.infer<typeof CreateAutomationRuleSchema>;
+
+export const UpdateAutomationRuleSchema = z
+  .object({
+    name: z.string().trim().min(1).max(120).optional(),
+    enabled: z.boolean().optional(),
+    triggerConfig: AutomationTriggerConfigSchema.optional(),
+    actionConfig: AutomationActionConfigSchema.optional(),
+  })
+  .strict()
+  .refine((value) => Object.keys(value).length > 0, {
+    message: "at least one field is required",
+  });
+export type UpdateAutomationRuleInput = z.infer<typeof UpdateAutomationRuleSchema>;
+
+/** Dry-run result: how many cards matched and what the rule would do. */
+export const AutomationTestResponseSchema = z.object({
+  matchedCards: z.number().int().nonnegative(),
+  planned: z.array(
+    z.object({
+      cardId: IdSchema.nullable(),
+      actionType: AutomationActionTypeSchema,
+      description: z.string(),
+    }),
+  ),
+});
+export type AutomationTestResponse = z.infer<typeof AutomationTestResponseSchema>;
+
+/** Result of a deterministic due-date sweep. */
+export const AutomationSweepResponseSchema = z.object({
+  evaluated: z.number().int().nonnegative(),
+  executed: z.number().int().nonnegative(),
+});
+export type AutomationSweepResponse = z.infer<typeof AutomationSweepResponseSchema>;
+
+// ---------------------------------------------------------------------------
 // Comments & activity streams (M4.0)
 // ---------------------------------------------------------------------------
 

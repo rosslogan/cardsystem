@@ -62,6 +62,7 @@ import {
 import CardModal, { dueStatus } from "./CardModal";
 import { progress } from "./CardChecklists";
 import ActivityFeed from "./ActivityFeed";
+import AutomationsPanel from "./AutomationsPanel";
 import FilterBar, { EMPTY_BOARD_FILTER, type BoardFilterValue } from "./FilterBar";
 import CalendarView from "./CalendarView";
 import TimelineView, { type TimelinePatch } from "./TimelineView";
@@ -138,6 +139,7 @@ export default function BoardView({
   const [archived, setArchived] = useState<ArchivedBoardResponse | null>(null);
   const [openListMenuId, setOpenListMenuId] = useState<string | null>(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
+  const [showAutomations, setShowAutomations] = useState(false);
 
   const reloadArchived = useCallback(async () => {
     try {
@@ -369,6 +371,10 @@ export default function BoardView({
           setOpenListMenuId(null);
           return;
         }
+        if (showAutomations) {
+          setShowAutomations(false);
+          return;
+        }
         if (showArchived) {
           setShowArchived(false);
         }
@@ -398,7 +404,7 @@ export default function BoardView({
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [openCardId, openListMenuId, showArchived, showShortcuts, canEdit]);
+  }, [openCardId, openListMenuId, showArchived, showAutomations, showShortcuts, canEdit]);
 
   /**
    * Calendar/timeline reschedule: optimistically move the card's span, then
@@ -629,6 +635,20 @@ export default function BoardView({
           >
             ?
           </button>
+          <button
+            type="button"
+            data-testid="automations-toggle"
+            aria-pressed={showAutomations}
+            onClick={() => setShowAutomations((value) => !value)}
+            title="Board automations"
+            className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+              showAutomations
+                ? "border-slate-900 bg-slate-900 text-white"
+                : "border-slate-300 text-slate-600 hover:bg-slate-50"
+            }`}
+          >
+            Automations
+          </button>
           <div className="flex items-center gap-1.5 rounded-lg border border-slate-300 px-2 py-1 text-xs text-slate-600">
             <label htmlFor="board-theme-select" className="font-medium">
               Theme
@@ -850,6 +870,17 @@ export default function BoardView({
             <p className="text-xs text-slate-400">No archived cards.</p>
           )}
         </aside>
+      ) : null}
+
+      {showAutomations ? (
+        <AutomationsPanel
+          boardId={boardId}
+          lists={data?.lists ?? []}
+          labels={data?.labels ?? []}
+          members={data?.members ?? []}
+          canManage={canModerate}
+          onError={setError}
+        />
       ) : null}
 
       {view === "calendar" ? (

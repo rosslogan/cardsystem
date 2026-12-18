@@ -23,6 +23,7 @@ import { toChecklistDto, toChecklistItemDto, cardInclude, toCardDto } from "../d
 import { sendError, sendValidationError } from "../http";
 import { rankAtEnd, rankBetween, resolveInsertNeighbours, resolveMoveNeighbours, sortByRank } from "../rank";
 import { requireAuth } from "../auth/middleware";
+import { safeRunAutomationTriggers } from "../automations";
 import { emitToBoard } from "../realtime";
 
 /**
@@ -312,6 +313,24 @@ export function createChecklistItemsRouter(config: AppConfig): Router {
     });
 
     await emitCardChecklistUpdated(access.board.id, access.checklist.cardId);
+
+    if (data.isDone === true) {
+      // Event trigger: every checklist item on the card is now checked.
+      const [total, remaining] = await Promise.all([
+        prisma.checklistItem.count({ where: { checklist: { cardId: access.checklist.cardId } } }),
+        prisma.checklistItem.count({
+          where: { isDone: false, checklist: { cardId: access.checklist.cardId } },
+        }),
+      ]);
+      if (total > 0 && remaining === 0) {
+        await safeRunAutomationTriggers({
+          type: "CHECKLIST_COMPLETED",
+          boardId: access.board.id,
+          cardId: access.checklist.cardId,
+          actorId: userId,
+        });
+      }
+    }
 
     const body: ChecklistItemResponse = { item: toChecklistItemDto(updated) };
     res.status(200).json(body);

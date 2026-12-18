@@ -1,6 +1,10 @@
 import {
   ApiErrorSchema,
   ArchivedBoardResponseSchema,
+  AutomationRuleListResponseSchema,
+  AutomationRuleResponseSchema,
+  AutomationSweepResponseSchema,
+  AutomationTestResponseSchema,
   AuthConfigResponseSchema,
   MoveAllCardsResponseSchema,
   SortListResponseSchema,
@@ -34,6 +38,12 @@ import {
   WorkspaceMemberResponseSchema,
   WorkspaceResponseSchema,
   type ArchivedBoardResponse,
+  type AutomationRuleListResponse,
+  type AutomationRuleResponse,
+  type AutomationSweepResponse,
+  type AutomationTestResponse,
+  type CreateAutomationRuleInput,
+  type UpdateAutomationRuleInput,
   type AuthConfigResponse,
   type AuthSuccessResponse,
   type BoardDetailResponse,
@@ -305,6 +315,50 @@ export function moveAllCards(listId: string, targetListId: string): Promise<Move
   return requestJson(`/api/lists/${listId}/move-all-cards`, MoveAllCardsResponseSchema, {
     method: "POST",
     body: { targetListId },
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Automations (M4.1)
+// ---------------------------------------------------------------------------
+
+export function listAutomations(boardId: string): Promise<AutomationRuleListResponse> {
+  return requestJson(`/api/boards/${boardId}/automations`, AutomationRuleListResponseSchema);
+}
+
+export function createAutomation(
+  boardId: string,
+  input: CreateAutomationRuleInput,
+): Promise<AutomationRuleResponse> {
+  return requestJson(`/api/boards/${boardId}/automations`, AutomationRuleResponseSchema, {
+    method: "POST",
+    body: input,
+  });
+}
+
+export function updateAutomation(
+  id: string,
+  input: UpdateAutomationRuleInput,
+): Promise<AutomationRuleResponse> {
+  return requestJson(`/api/automations/${id}`, AutomationRuleResponseSchema, {
+    method: "PATCH",
+    body: input,
+  });
+}
+
+export function deleteAutomation(id: string): Promise<OkResponse> {
+  return requestJson(`/api/automations/${id}`, OkResponseSchema, { method: "DELETE" });
+}
+
+export function testAutomation(id: string): Promise<AutomationTestResponse> {
+  return requestJson(`/api/automations/${id}/test`, AutomationTestResponseSchema, {
+    method: "POST",
+  });
+}
+
+export function sweepAutomations(boardId: string): Promise<AutomationSweepResponse> {
+  return requestJson(`/api/boards/${boardId}/automations/sweep`, AutomationSweepResponseSchema, {
+    method: "POST",
   });
 }
 

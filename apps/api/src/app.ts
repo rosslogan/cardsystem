@@ -26,6 +26,7 @@ export interface AppDependencies {
 import { createLabelsRouter } from "./routes/labels";
 import { createChecklistsRouter, createChecklistItemsRouter } from "./routes/checklists";
 import { createMeRouter } from "./routes/me";
+import { createAutomationsRouter } from "./routes/automations";
 
 /**
  * Build the Express application.
@@ -96,6 +97,7 @@ export function createApp(config: AppConfig, deps: AppDependencies = {}): Expres
   app.use("/api/checklists", createChecklistsRouter(config));
   app.use("/api/checklist-items", createChecklistItemsRouter(config));
   app.use("/api/me", createMeRouter(config));
+  app.use("/api/automations", createAutomationsRouter(config));
 
   // 404 for anything unmatched under /api.
   app.use((req: Request, res: Response) => {

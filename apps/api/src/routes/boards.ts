@@ -30,6 +30,7 @@ import { emitToBoard, kickUserFromBoard } from "../realtime";
 import { recordActivity } from "../activity";
 import { requireAuth } from "../auth/middleware";
 import { removeStoredObjects, type StorageProvider } from "../storage";
+import { createBoardAutomationsRouter } from "./automations";
 
 export function createBoardsRouter(config: AppConfig, storage: StorageProvider): Router {
   const router = Router();
@@ -39,6 +40,7 @@ export function createBoardsRouter(config: AppConfig, storage: StorageProvider):
   router.use("/:boardId/labels", createBoardLabelsRouter(config));
   router.use("/:boardId/activity", createBoardActivityRouter(config));
   router.use("/:boardId/mentions", createBoardMentionsRouter(config));
+  router.use("/:boardId/automations", createBoardAutomationsRouter(config));
 
   // Create a board inside an accessible workspace. The creator becomes board ADMIN.
   // Boards start empty (no starter lists) so the MVP stays deterministic.

@@ -46,6 +46,7 @@ model User {
   notifications        Notification[] @relation("NotificationRecipient")
   notificationsCaused  Notification[] @relation("NotificationActor")
   preference           UserPreference?
+  automationsCreated   AutomationRule[] @relation("AutomationCreator")
 
   @@index([authProvider])
 }
@@ -142,6 +143,7 @@ model Board {
   labels     Label[]
   activities ActivityLog[]
   notifications Notification[]
+  automations AutomationRule[]
 
   @@index([workspaceId])
 }
@@ -346,4 +348,26 @@ model Notification {
 
   @@index([userId, createdAt])
   @@index([userId, readAt])
+}
+
+/// Bounded trigger -> action automation rule, scoped to a board.
+/// Configs carry structural ids only (list/label/user ids) plus an optional
+/// fixed comment template - never card content.
+model AutomationRule {
+  id                String   @id @default(cuid())
+  boardId           String
+  name              String
+  enabled           Boolean  @default(true)
+  triggerType       String
+  triggerConfigJson Json
+  actionType        String
+  actionConfigJson  Json
+  createdById       String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  board     Board @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  createdBy User? @relation("AutomationCreator", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([boardId, enabled])
 }
