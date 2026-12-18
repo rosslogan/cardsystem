@@ -8,6 +8,7 @@ import type {
 } from "@cardsystem/shared";
 import {
   addCardAssignee,
+  duplicateCard,
   listCardActivity,
   listMentionCandidates,
   removeCardAssignee,
@@ -253,6 +254,17 @@ export default function CardModal({
             </p>
           </div>
           <div className="flex items-center gap-2">
+            {canEdit ? (
+              <button
+                type="button"
+                data-testid="card-duplicate"
+                onClick={() => void perform(() => duplicateCard(card.id))}
+                disabled={busy}
+                className="rounded px-2 py-1 text-xs text-slate-500 transition hover:text-slate-900 disabled:opacity-60"
+              >
+                Duplicate
+              </button>
+            ) : null}
             {canEdit ? (
               <button
                 type="button"

@@ -2,6 +2,8 @@ import {
   ApiErrorSchema,
   ArchivedBoardResponseSchema,
   AuthConfigResponseSchema,
+  MoveAllCardsResponseSchema,
+  SortListResponseSchema,
   AuthSuccessResponseSchema,
   BoardDetailResponseSchema,
   BoardListResponseSchema,
@@ -60,8 +62,11 @@ import {
   type LabelListResponse,
   type LabelResponse,
   type ListResponse,
+  type ListSortKey,
   type MeResponse,
+  type MoveAllCardsResponse,
   type OkResponse,
+  type SortListResponse,
   type UserPreferencesResponse,
   type WorkspaceDetailResponse,
   type WorkspaceListResponse,
@@ -265,6 +270,42 @@ export function deleteCardPermanent(cardId: string): Promise<OkResponse> {
 /** Permanently delete an archived list and its cards (board ADMIN). */
 export function deleteListPermanent(listId: string): Promise<OkResponse> {
   return requestJson(`/api/lists/${listId}/permanent`, OkResponseSchema, { method: "DELETE" });
+}
+
+// ---------------------------------------------------------------------------
+// List actions & duplication (M3.2)
+// ---------------------------------------------------------------------------
+
+/** Duplicate a card, optionally into another list on the same board. */
+export function duplicateCard(cardId: string, targetListId?: string): Promise<CardResponse> {
+  return requestJson(`/api/cards/${cardId}/duplicate`, CardResponseSchema, {
+    method: "POST",
+    body: targetListId ? { targetListId } : {},
+  });
+}
+
+/** Copy a list (and its non-archived cards) within the same board. */
+export function copyList(listId: string, name?: string): Promise<ListResponse> {
+  return requestJson(`/api/lists/${listId}/copy`, ListResponseSchema, {
+    method: "POST",
+    body: name ? { name } : {},
+  });
+}
+
+/** Sort a list's cards by a deterministic key. */
+export function sortListCards(listId: string, by: ListSortKey): Promise<SortListResponse> {
+  return requestJson(`/api/lists/${listId}/sort`, SortListResponseSchema, {
+    method: "POST",
+    body: { by },
+  });
+}
+
+/** Move every card from one list to another on the same board. */
+export function moveAllCards(listId: string, targetListId: string): Promise<MoveAllCardsResponse> {
+  return requestJson(`/api/lists/${listId}/move-all-cards`, MoveAllCardsResponseSchema, {
+    method: "POST",
+    body: { targetListId },
+  });
 }
 
 // ---------------------------------------------------------------------------

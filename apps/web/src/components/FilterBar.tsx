@@ -1,4 +1,4 @@
-import type { BoardFilterSummary, BoardMember, DueFilter, LabelDto } from "@cardsystem/shared";
+import { UNASSIGNED_ASSIGNEE, type BoardFilterSummary, type BoardMember, type DueFilter, type LabelDto } from "@cardsystem/shared";
 import { labelColorClass, labelPatternClass } from "../lib/labelColors";
 import { useColorblindMode } from "../lib/colorblind";
 
@@ -25,11 +25,22 @@ export function isFilterActive(value: BoardFilterValue): boolean {
   );
 }
 
+/** Count of active filter facets (each facet counts once), for the badge. */
+export function activeFilterCount(value: BoardFilterValue): number {
+  return (
+    (value.q.trim().length > 0 ? 1 : 0) +
+    value.labelIds.length +
+    value.assigneeIds.length +
+    (value.dueFilter !== null ? 1 : 0)
+  );
+}
+
 const DUE_OPTIONS: Array<{ value: DueFilter; label: string }> = [
   { value: "overdue", label: "Overdue" },
   { value: "due_soon", label: "Due soon" },
   { value: "has_due_date", label: "Has due date" },
   { value: "no_due_date", label: "No due date" },
+  { value: "completed", label: "Completed" },
 ];
 
 function toggle(list: string[], id: string): string[] {
@@ -53,12 +64,17 @@ export default function FilterBar({
   summary: BoardFilterSummary | null;
 }): JSX.Element {
   const active = isFilterActive(value);
+  const activeCount = activeFilterCount(value);
   const colorblind = useColorblindMode();
 
   return (
-    <section className="rounded-xl bg-white p-3 shadow-sm ring-1 ring-slate-200">
+    <section
+      data-testid="board-filter-bar"
+      className="rounded-xl bg-white p-3 shadow-sm ring-1 ring-slate-200"
+    >
       <div className="flex flex-wrap items-center gap-2">
         <input
+          data-testid="board-search-input"
           className={`${inputClass} w-56`}
           placeholder="Search cards"
           value={value.q}
@@ -89,6 +105,15 @@ export default function FilterBar({
         >
           Clear filters
         </button>
+        {activeCount > 0 ? (
+          <span
+            data-testid="filter-active-count"
+            className="rounded-full bg-slate-900 px-2 py-0.5 text-xs font-semibold text-white"
+            aria-label={`${activeCount} active filters`}
+          >
+            {activeCount}
+          </span>
+        ) : null}
 
         <span className="ml-auto text-xs text-slate-500" role="status">
           {summary
@@ -129,31 +154,44 @@ export default function FilterBar({
         </div>
       ) : null}
 
-      {members.length > 0 ? (
-        <div className="mt-2 flex flex-wrap items-center gap-1.5">
-          <span className="text-xs font-medium text-slate-400">Assignees</span>
-          {members.map((member) => {
-            const selected = value.assigneeIds.includes(member.userId);
-            return (
-              <button
-                key={member.id}
-                type="button"
-                aria-pressed={selected}
-                onClick={() =>
-                  onChange({ ...value, assigneeIds: toggle(value.assigneeIds, member.userId) })
-                }
-                className={`rounded-full border px-2 py-0.5 text-xs transition ${
-                  selected
-                    ? "border-slate-900 bg-slate-900 text-white"
-                    : "border-slate-300 text-slate-600 hover:bg-slate-50"
-                }`}
-              >
-                {member.name ?? member.email}
-              </button>
-            );
-          })}
-        </div>
-      ) : null}
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        <span className="text-xs font-medium text-slate-400">Assignees</span>
+        <button
+          type="button"
+          data-testid="filter-assignee-unassigned"
+          aria-pressed={value.assigneeIds.includes(UNASSIGNED_ASSIGNEE)}
+          onClick={() =>
+            onChange({ ...value, assigneeIds: toggle(value.assigneeIds, UNASSIGNED_ASSIGNEE) })
+          }
+          className={`rounded-full border px-2 py-0.5 text-xs italic transition ${
+            value.assigneeIds.includes(UNASSIGNED_ASSIGNEE)
+              ? "border-slate-900 bg-slate-900 text-white"
+              : "border-slate-300 text-slate-600 hover:bg-slate-50"
+          }`}
+        >
+          Unassigned
+        </button>
+        {members.map((member) => {
+          const selected = value.assigneeIds.includes(member.userId);
+          return (
+            <button
+              key={member.id}
+              type="button"
+              aria-pressed={selected}
+              onClick={() =>
+                onChange({ ...value, assigneeIds: toggle(value.assigneeIds, member.userId) })
+              }
+              className={`rounded-full border px-2 py-0.5 text-xs transition ${
+                selected
+                  ? "border-slate-900 bg-slate-900 text-white"
+                  : "border-slate-300 text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              {member.name ?? member.email}
+            </button>
+          );
+        })}
+      </div>
 
       {active ? (
         <p className="mt-2 text-xs text-slate-400">

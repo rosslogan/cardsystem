@@ -7,6 +7,7 @@ import {
   type ArchivedBoardResponse,
   type BoardJoinAck,
   type BoardPresencePayload,
+  type ListSortKey,
   type PresenceViewer,
   type SocketErrorPayload,
 } from "@cardsystem/shared";
@@ -32,6 +33,7 @@ import { CSS } from "@dnd-kit/utilities";
 import type { BoardDetailResponse, CardDto, ListWithCards } from "@cardsystem/shared";
 import {
   archiveList,
+  copyList,
   createCard,
   createList,
   deleteCardPermanent,
@@ -39,8 +41,10 @@ import {
   getBoard,
   listArchived,
   listBoardActivity,
+  moveAllCards,
   moveCard,
   moveList,
+  sortListCards,
   updateBoardTheme,
   updateCard,
   updateList,
@@ -132,6 +136,8 @@ export default function BoardView({
   // Archived drawer: archived lists + cards, restorable (edit) or purged (admin).
   const [showArchived, setShowArchived] = useState(false);
   const [archived, setArchived] = useState<ArchivedBoardResponse | null>(null);
+  const [openListMenuId, setOpenListMenuId] = useState<string | null>(null);
+  const [showShortcuts, setShowShortcuts] = useState(false);
 
   const reloadArchived = useCallback(async () => {
     try {
@@ -305,6 +311,94 @@ export default function BoardView({
   const canEdit = data !== null && data.board.role !== "VIEWER";
   const canModerate = data !== null && data.board.role === "ADMIN";
   const canDrag = canEdit && !mutating;
+
+  // Close the list actions menu when clicking outside of it.
+  useEffect(() => {
+    if (!openListMenuId) return;
+    function onPointerDown(event: MouseEvent): void {
+      const target = event.target as HTMLElement | null;
+      if (
+        target?.closest('[data-testid="list-menu"]') ||
+        target?.closest('[data-testid="list-menu-toggle"]')
+      ) {
+        return;
+      }
+      setOpenListMenuId(null);
+    }
+    document.addEventListener("mousedown", onPointerDown);
+    return () => document.removeEventListener("mousedown", onPointerDown);
+  }, [openListMenuId]);
+
+  // Global board keyboard shortcuts. They never fire while the user is typing
+  // in an input, textarea, select or contenteditable element.
+  useEffect(() => {
+    function isTypingTarget(target: EventTarget | null): boolean {
+      const element = target as HTMLElement | null;
+      if (!element) return false;
+      const tag = element.tagName?.toLowerCase();
+      return (
+        tag === "input" ||
+        tag === "textarea" ||
+        tag === "select" ||
+        element.isContentEditable === true
+      );
+    }
+
+    function focusSearch(): void {
+      const input = document.querySelector<HTMLInputElement>('[data-testid="board-search-input"]');
+      input?.focus();
+      input?.select();
+    }
+
+    function onKeyDown(event: KeyboardEvent): void {
+      if (event.key === "Escape") {
+        const element = event.target as HTMLElement | null;
+        if (element?.dataset?.testid === "board-search-input") {
+          setFilter((current) => ({ ...current, q: "" }));
+          return;
+        }
+        if (openCardId) {
+          setOpenCardId(null);
+          return;
+        }
+        if (showShortcuts) {
+          setShowShortcuts(false);
+          return;
+        }
+        if (openListMenuId) {
+          setOpenListMenuId(null);
+          return;
+        }
+        if (showArchived) {
+          setShowArchived(false);
+        }
+        return;
+      }
+
+      if (isTypingTarget(event.target)) return;
+
+      if (event.key === "/" || event.key === "f") {
+        event.preventDefault();
+        focusSearch();
+        return;
+      }
+      if (event.key === "n" && canEdit) {
+        const input = document.querySelector<HTMLInputElement>('[data-testid^="add-card-input-"]');
+        if (input) {
+          event.preventDefault();
+          input.focus();
+        }
+        return;
+      }
+      if (event.key === "?") {
+        event.preventDefault();
+        setShowShortcuts((value) => !value);
+      }
+    }
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [openCardId, openListMenuId, showArchived, showShortcuts, canEdit]);
 
   /**
    * Calendar/timeline reschedule: optimistically move the card's span, then
@@ -523,6 +617,17 @@ export default function BoardView({
             }`}
           >
             Archived
+          </button>
+          <button
+            type="button"
+            data-testid="shortcuts-toggle"
+            aria-pressed={showShortcuts}
+            onClick={() => setShowShortcuts((value) => !value)}
+            title="Keyboard shortcuts"
+            aria-label="Keyboard shortcuts"
+            className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-50"
+          >
+            ?
           </button>
           <div className="flex items-center gap-1.5 rounded-lg border border-slate-300 px-2 py-1 text-xs text-slate-600">
             <label htmlFor="board-theme-select" className="font-medium">
@@ -798,6 +903,25 @@ export default function BoardView({
                 roomy={roomy}
                 disabled={!canDrag}
                 canEdit={canEdit}
+                otherLists={(data?.lists ?? [])
+                  .filter((entry) => entry.id !== list.id)
+                  .map((entry) => ({ id: entry.id, name: entry.name }))}
+                menuOpen={openListMenuId === list.id}
+                onToggleMenu={() =>
+                  setOpenListMenuId((current) => (current === list.id ? null : list.id))
+                }
+                onCopyList={() => {
+                  setOpenListMenuId(null);
+                  void run(() => copyList(list.id));
+                }}
+                onSortList={(by) => {
+                  setOpenListMenuId(null);
+                  void run(() => sortListCards(list.id, by));
+                }}
+                onMoveAllCards={(targetListId) => {
+                  setOpenListMenuId(null);
+                  void run(() => moveAllCards(list.id, targetListId));
+                }}
                 onRename={(name) => run(() => updateList(list.id, { name }))}
                 onArchive={() => run(() => archiveList(list.id))}
                 onCreateCard={(title) => run(() => createCard(list.id, { title }))}
@@ -816,6 +940,57 @@ export default function BoardView({
           ) : null}
         </DragOverlay>
       </DndContext>
+      ) : null}
+
+      {showShortcuts ? (
+        <aside
+          data-testid="shortcuts-popover"
+          className="rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-200"
+        >
+          <div className="mb-2 flex items-center justify-between">
+            <h3 className="text-sm font-semibold text-slate-800">Keyboard shortcuts</h3>
+            <button
+              type="button"
+              data-testid="shortcuts-close"
+              onClick={() => setShowShortcuts(false)}
+              className="rounded px-2 py-1 text-xs text-slate-500 transition hover:text-slate-900"
+            >
+              Close
+            </button>
+          </div>
+          <ul className="flex flex-col gap-1 text-xs text-slate-600">
+            <li className="flex items-center gap-2">
+              <kbd className="rounded border border-slate-300 bg-slate-100 px-1 font-mono text-[11px]">
+                /
+              </kbd>
+              focus search
+            </li>
+            <li className="flex items-center gap-2">
+              <kbd className="rounded border border-slate-300 bg-slate-100 px-1 font-mono text-[11px]">
+                f
+              </kbd>
+              focus the filter bar
+            </li>
+            <li className="flex items-center gap-2">
+              <kbd className="rounded border border-slate-300 bg-slate-100 px-1 font-mono text-[11px]">
+                n
+              </kbd>
+              quick-add a card on the first list
+            </li>
+            <li className="flex items-center gap-2">
+              <kbd className="rounded border border-slate-300 bg-slate-100 px-1 font-mono text-[11px]">
+                Esc
+              </kbd>
+              close modal / drawer / menu (clears search when focused)
+            </li>
+            <li className="flex items-center gap-2">
+              <kbd className="rounded border border-slate-300 bg-slate-100 px-1 font-mono text-[11px]">
+                ?
+              </kbd>
+              toggle this help
+            </li>
+          </ul>
+        </aside>
       ) : null}
 
       {openCard ? (
@@ -903,6 +1078,12 @@ function SortableListColumn(props: {
   roomy: boolean;
   disabled: boolean;
   canEdit: boolean;
+  otherLists: Array<{ id: string; name: string }>;
+  menuOpen: boolean;
+  onToggleMenu: () => void;
+  onCopyList: () => void;
+  onSortList: (by: ListSortKey) => void;
+  onMoveAllCards: (targetListId: string) => void;
   onRename: (name: string) => void;
   onArchive: () => void;
   onCreateCard: (title: string) => void;
@@ -935,6 +1116,12 @@ function SortableListColumn(props: {
         list={list}
         disabled={disabled}
         canEdit={canEdit}
+        otherLists={props.otherLists}
+        menuOpen={props.menuOpen}
+        onToggleMenu={props.onToggleMenu}
+        onCopyList={props.onCopyList}
+        onSortList={props.onSortList}
+        onMoveAllCards={props.onMoveAllCards}
         handleAttributes={attributes}
         handleListeners={listeners}
         onRename={props.onRename}
@@ -978,6 +1165,12 @@ function ListHeader({
   list,
   disabled,
   canEdit,
+  otherLists,
+  menuOpen,
+  onToggleMenu,
+  onCopyList,
+  onSortList,
+  onMoveAllCards,
   handleAttributes,
   handleListeners,
   onRename,
@@ -986,6 +1179,12 @@ function ListHeader({
   list: ListWithCards;
   disabled: boolean;
   canEdit: boolean;
+  otherLists: Array<{ id: string; name: string }>;
+  menuOpen: boolean;
+  onToggleMenu: () => void;
+  onCopyList: () => void;
+  onSortList: (by: ListSortKey) => void;
+  onMoveAllCards: (targetListId: string) => void;
   handleAttributes: SortableAttributes;
   handleListeners: SortableListeners;
   onRename: (name: string) => void;
@@ -1051,6 +1250,97 @@ function ListHeader({
         >
           ✕
         </button>
+      ) : null}
+      {canEdit ? (
+        <div className="relative">
+          <button
+            type="button"
+            data-testid="list-menu-toggle"
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            onClick={onToggleMenu}
+            title="List actions"
+            aria-label={`List actions for ${list.name}`}
+            className="shrink-0 rounded px-1 text-slate-500 transition hover:text-slate-900"
+          >
+            ⋯
+          </button>
+          {menuOpen ? (
+            <div
+              role="menu"
+              data-testid="list-menu"
+              className="absolute right-0 z-20 mt-1 w-56 rounded-lg bg-white p-2 text-sm shadow-xl ring-1 ring-slate-200"
+            >
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="list-menu-copy"
+                onClick={onCopyList}
+                className={menuItemClass}
+              >
+                Copy list
+              </button>
+              <div className="my-1 border-t border-slate-100" />
+              <p className="px-2 py-1 text-xs font-medium text-slate-400">Sort cards</p>
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="list-menu-sort-due-asc"
+                onClick={() => onSortList("dueDateAsc")}
+                className={menuItemClass}
+              >
+                Due date ↑
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="list-menu-sort-due-desc"
+                onClick={() => onSortList("dueDateDesc")}
+                className={menuItemClass}
+              >
+                Due date ↓
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="list-menu-sort-title"
+                onClick={() => onSortList("titleAsc")}
+                className={menuItemClass}
+              >
+                Title A→Z
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="list-menu-sort-created"
+                onClick={() => onSortList("createdAtDesc")}
+                className={menuItemClass}
+              >
+                Newest first
+              </button>
+              <div className="my-1 border-t border-slate-100" />
+              <label className="flex flex-col gap-1 px-2 py-1 text-xs text-slate-500">
+                Move all cards to
+                <select
+                  data-testid="list-menu-move-all"
+                  aria-label="Move all cards to list"
+                  value=""
+                  onChange={(event) => {
+                    if (event.target.value) onMoveAllCards(event.target.value);
+                  }}
+                  className="rounded border-0 bg-slate-100 px-1 py-0.5 text-xs"
+                >
+                  <option value="">Choose a list…</option>
+                  {otherLists.map((entry) => (
+                    <option key={entry.id} value={entry.id}>
+                      {entry.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          ) : null}
+        </div>
       ) : null}
     </div>
   );
@@ -1254,3 +1544,6 @@ const inputClass =
 
 const buttonClass =
   "rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-60";
+
+const menuItemClass =
+  "block w-full rounded px-2 py-1 text-left text-slate-600 transition hover:bg-slate-50";

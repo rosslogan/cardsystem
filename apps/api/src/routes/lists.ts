@@ -1,11 +1,17 @@
 import {
+  CopyListSchema,
   CreateCardSchema,
+  MoveAllCardsSchema,
   MoveListSchema,
   SOCKET_EVENTS,
+  SortListCardsSchema,
   UpdateListSchema,
   type CardResponse,
   type ListResponse,
+  type ListSortKey,
+  type MoveAllCardsResponse,
   type OkResponse,
+  type SortListResponse,
 } from "@cardsystem/shared";
 import { Router, type Request, type Response } from "express";
 import type { AppConfig } from "../config";
@@ -356,5 +362,333 @@ export function createListsRouter(config: AppConfig, storage: StorageProvider): 
     res.status(200).json(body);
   });
 
+  // Copy a list and its non-archived cards within the same board. Cards keep
+  // their order, labels, checklists (and items), description and dates.
+  router.post("/:listId/copy", async (req: Request, res: Response) => {
+    const parsed = CopyListSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      sendValidationError(res, parsed.error.issues);
+      return;
+    }
+
+    const userId = req.user!.id;
+    const listId = req.params.listId;
+    const access = await getListAccess(userId, listId);
+
+    if (access.status === "not_found") {
+      sendError(res, 404, "list_not_found");
+      return;
+    }
+    if (
+      access.status === "forbidden" ||
+      !canEditBoardContent(access.effectiveBoardRole, access.workspaceMembership?.role)
+    ) {
+      await auditAuthzDenied(req, "list.copy", "List", listId);
+      sendError(res, 403, "forbidden");
+      return;
+    }
+
+    const source = access.list;
+    const sourceCards = sortByRank(
+      await prisma.card.findMany({
+        where: { listId, archivedAt: null },
+        include: { labels: true, checklists: { include: { items: true } } },
+      }),
+    );
+
+    const siblings = sortByRank(
+      await prisma.list.findMany({ where: { boardId: source.boardId, archivedAt: null } }),
+    );
+    const index = siblings.findIndex((l) => l.id === listId);
+    const prevRank =
+      index >= 0 ? siblings[index].rank : siblings.length > 0 ? siblings[siblings.length - 1].rank : null;
+    const nextRank = index >= 0 && index + 1 < siblings.length ? siblings[index + 1].rank : null;
+    const listRank = rankBetween(prevRank, nextRank);
+
+    const created = await prisma.$transaction(async (tx) => {
+      const list = await tx.list.create({
+        data: {
+          boardId: source.boardId,
+          name: parsed.data.name ?? `Copy of ${source.name}`,
+          rank: listRank,
+        },
+      });
+      let prevCardRank: string | null = null;
+      for (const card of sourceCards) {
+        const cardRank = rankBetween(prevCardRank, null);
+        prevCardRank = cardRank;
+        const copy = await tx.card.create({
+          data: {
+            listId: list.id,
+            title: card.title,
+            description: card.description,
+            startDate: card.startDate,
+            dueDate: card.dueDate,
+            rank: cardRank,
+          },
+        });
+        if (card.labels.length > 0) {
+          await tx.cardLabel.createMany({
+            data: card.labels.map((link) => ({ cardId: copy.id, labelId: link.labelId })),
+          });
+        }
+        for (const checklist of sortByRank(card.checklists)) {
+          const newChecklist = await tx.checklist.create({
+            data: { cardId: copy.id, title: checklist.title, rank: checklist.rank },
+          });
+          const items = sortByRank(checklist.items);
+          if (items.length > 0) {
+            await tx.checklistItem.createMany({
+              data: items.map((item) => ({
+                checklistId: newChecklist.id,
+                content: item.content,
+                isDone: item.isDone,
+                rank: item.rank,
+              })),
+            });
+          }
+        }
+      }
+      return list;
+    });
+
+    await writeAudit({
+      actorId: userId,
+      action: AUDIT_ACTIONS.LIST_CREATE,
+      entityType: "List",
+      entityId: created.id,
+      ipAddress: req.ip ?? null,
+      metadataJson: { boardId: source.boardId, copiedFrom: listId, cards: sourceCards.length },
+    });
+
+    emitToBoard(source.boardId, SOCKET_EVENTS.listCreated, {
+      boardId: source.boardId,
+      list: toListDto(created),
+    });
+
+    const activity = await recordActivity({
+      boardId: source.boardId,
+      actorId: userId,
+      verb: "list.created",
+      payload: { listId: created.id, copiedFrom: listId },
+    });
+    if (activity) {
+      emitToBoard(source.boardId, SOCKET_EVENTS.activityCreated, {
+        boardId: source.boardId,
+        activity,
+      });
+    }
+
+    const body: ListResponse = { list: toListDto(created) };
+    res.status(201).json(body);
+  });
+
+  // Sort a list's non-archived cards by a deterministic key, persisting fresh
+  // ascending fractional ranks.
+  router.post("/:listId/sort", async (req: Request, res: Response) => {
+    const parsed = SortListCardsSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      sendValidationError(res, parsed.error.issues);
+      return;
+    }
+
+    const userId = req.user!.id;
+    const listId = req.params.listId;
+    const access = await getListAccess(userId, listId);
+
+    if (access.status === "not_found") {
+      sendError(res, 404, "list_not_found");
+      return;
+    }
+    if (
+      access.status === "forbidden" ||
+      !canEditBoardContent(access.effectiveBoardRole, access.workspaceMembership?.role)
+    ) {
+      await auditAuthzDenied(req, "list.sort", "List", listId);
+      sendError(res, 403, "forbidden");
+      return;
+    }
+
+    const cards = sortByRank(await prisma.card.findMany({ where: { listId, archivedAt: null } }));
+    const ordered = sortCardsFor(cards, parsed.data.by);
+
+    await prisma.$transaction(async (tx) => {
+      let prev: string | null = null;
+      for (const card of ordered) {
+        const rank = rankBetween(prev, null);
+        prev = rank;
+        await tx.card.update({ where: { id: card.id }, data: { rank } });
+      }
+    });
+
+    const refreshed = sortByRank(
+      await prisma.card.findMany({ where: { listId, archivedAt: null }, include: cardInclude }),
+    );
+
+    await writeAudit({
+      actorId: userId,
+      action: AUDIT_ACTIONS.LIST_UPDATE,
+      entityType: "List",
+      entityId: listId,
+      ipAddress: req.ip ?? null,
+      metadataJson: { boardId: access.board.id, sortBy: parsed.data.by },
+    });
+
+    emitToBoard(access.board.id, SOCKET_EVENTS.listUpdated, {
+      boardId: access.board.id,
+      list: toListDto(access.list),
+    });
+
+    const activity = await recordActivity({
+      boardId: access.board.id,
+      actorId: userId,
+      verb: "list.updated",
+      payload: { listId, sortBy: parsed.data.by },
+    });
+    if (activity) {
+      emitToBoard(access.board.id, SOCKET_EVENTS.activityCreated, {
+        boardId: access.board.id,
+        activity,
+      });
+    }
+
+    const body: SortListResponse = {
+      list: toListDto(access.list),
+      cards: refreshed.map(toCardDto),
+    };
+    res.status(200).json(body);
+  });
+
+  // Move every non-archived card from this list to another list on the same
+  // board, in one transaction, appended in order.
+  router.post("/:listId/move-all-cards", async (req: Request, res: Response) => {
+    const parsed = MoveAllCardsSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      sendValidationError(res, parsed.error.issues);
+      return;
+    }
+
+    const userId = req.user!.id;
+    const listId = req.params.listId;
+    const access = await getListAccess(userId, listId);
+
+    if (access.status === "not_found") {
+      sendError(res, 404, "list_not_found");
+      return;
+    }
+    if (
+      access.status === "forbidden" ||
+      !canEditBoardContent(access.effectiveBoardRole, access.workspaceMembership?.role)
+    ) {
+      await auditAuthzDenied(req, "list.move_all", "List", listId);
+      sendError(res, 403, "forbidden");
+      return;
+    }
+
+    const targetListId = parsed.data.targetListId;
+    if (targetListId === listId) {
+      sendError(res, 400, "same_list");
+      return;
+    }
+    const target = await prisma.list.findUnique({ where: { id: targetListId } });
+    if (!target) {
+      sendError(res, 404, "list_not_found");
+      return;
+    }
+    if (target.boardId !== access.board.id) {
+      sendError(res, 400, "cross_board_move");
+      return;
+    }
+
+    const sourceCards = sortByRank(
+      await prisma.card.findMany({ where: { listId, archivedAt: null } }),
+    );
+    const targetCards = sortByRank(
+      await prisma.card.findMany({ where: { listId: targetListId, archivedAt: null } }),
+    );
+    let prev = targetCards.length > 0 ? targetCards[targetCards.length - 1].rank : null;
+
+    await prisma.$transaction(async (tx) => {
+      for (const card of sourceCards) {
+        const rank = rankBetween(prev, null);
+        prev = rank;
+        await tx.card.update({ where: { id: card.id }, data: { listId: targetListId, rank } });
+      }
+    });
+
+    await writeAudit({
+      actorId: userId,
+      action: AUDIT_ACTIONS.CARD_MOVE,
+      entityType: "List",
+      entityId: listId,
+      ipAddress: req.ip ?? null,
+      metadataJson: {
+        boardId: access.board.id,
+        fromListId: listId,
+        toListId: targetListId,
+        count: sourceCards.length,
+      },
+    });
+
+    const sourceList = await prisma.list.findUniqueOrThrow({ where: { id: listId } });
+    emitToBoard(access.board.id, SOCKET_EVENTS.listUpdated, {
+      boardId: access.board.id,
+      list: toListDto(sourceList),
+    });
+    emitToBoard(access.board.id, SOCKET_EVENTS.listUpdated, {
+      boardId: access.board.id,
+      list: toListDto(target),
+    });
+
+    const activity = await recordActivity({
+      boardId: access.board.id,
+      actorId: userId,
+      verb: "list.updated",
+      payload: { listId, targetListId, count: sourceCards.length },
+    });
+    if (activity) {
+      emitToBoard(access.board.id, SOCKET_EVENTS.activityCreated, {
+        boardId: access.board.id,
+        activity,
+      });
+    }
+
+    const body: MoveAllCardsResponse = { moved: sourceCards.length, targetListId };
+    res.status(200).json(body);
+  });
+
   return router;
+}
+
+/** Deterministic card ordering for a list sort (ties fall back to rank). */
+function sortCardsFor<T extends { title: string; dueDate: Date | null; createdAt: Date; rank: string }>(
+  cards: T[],
+  key: ListSortKey,
+): T[] {
+  const byRankTie = (a: T, b: T): number => (a.rank < b.rank ? -1 : a.rank > b.rank ? 1 : 0);
+  const copy = [...cards];
+  switch (key) {
+    case "titleAsc":
+      return copy.sort(
+        (a, b) =>
+          a.title.toLowerCase().localeCompare(b.title.toLowerCase()) || byRankTie(a, b),
+      );
+    case "createdAtDesc":
+      return copy.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || byRankTie(a, b));
+    case "dueDateDesc":
+      return copy.sort((a, b) => {
+        if (!a.dueDate && !b.dueDate) return byRankTie(a, b);
+        if (!a.dueDate) return 1;
+        if (!b.dueDate) return -1;
+        return b.dueDate.getTime() - a.dueDate.getTime() || byRankTie(a, b);
+      });
+    case "dueDateAsc":
+    default:
+      return copy.sort((a, b) => {
+        if (!a.dueDate && !b.dueDate) return byRankTie(a, b);
+        if (!a.dueDate) return 1;
+        if (!b.dueDate) return -1;
+        return a.dueDate.getTime() - b.dueDate.getTime() || byRankTie(a, b);
+      });
+  }
 }

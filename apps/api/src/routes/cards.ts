@@ -1,5 +1,6 @@
 import {
   AssignCardUserSchema,
+  DuplicateCardSchema,
   MoveCardSchema,
   SOCKET_EVENTS,
   UpdateCardSchema,
@@ -13,7 +14,7 @@ import { auditAuthzDenied, canEditBoardContent, canManageBoard, getCardAccess } 
 import { prisma } from "../db";
 import { cardInclude, toCardDto } from "../dto";
 import { sendError, sendValidationError } from "../http";
-import { rankBetween, resolveMoveNeighbours, sortByRank } from "../rank";
+import { rankAtEnd, rankBetween, resolveMoveNeighbours, sortByRank } from "../rank";
 import { emitToBoard } from "../realtime";
 import { requireAuth } from "../auth/middleware";
 import { createCardChecklistsRouter } from "./checklists";
@@ -285,6 +286,130 @@ export function createCardsRouter(config: AppConfig, storage: StorageProvider): 
 
     const body: CardResponse = { card: toCardDto(updated) };
     res.status(200).json(body);
+  });
+
+  // Duplicate a card (title/description/dates/labels/checklists), optionally
+  // into another list on the same board. The copy sits directly below the
+  // source when it stays in the same list, otherwise it appends to the target.
+  router.post("/:cardId/duplicate", async (req: Request, res: Response) => {
+    const parsed = DuplicateCardSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      sendValidationError(res, parsed.error.issues);
+      return;
+    }
+
+    const userId = req.user!.id;
+    const cardId = req.params.cardId;
+    const access = await getCardAccess(userId, cardId);
+
+    if (access.status === "not_found") {
+      sendError(res, 404, "card_not_found");
+      return;
+    }
+    if (
+      access.status === "forbidden" ||
+      !canEditBoardContent(access.effectiveBoardRole, access.workspaceMembership?.role)
+    ) {
+      await auditAuthzDenied(req, "card.duplicate", "Card", cardId);
+      sendError(res, 403, "forbidden");
+      return;
+    }
+
+    const source = access.card;
+    const targetListId = parsed.data.targetListId ?? source.listId;
+    const targetList = await prisma.list.findUnique({ where: { id: targetListId } });
+    if (!targetList) {
+      sendError(res, 404, "list_not_found");
+      return;
+    }
+    if (targetList.boardId !== access.board.id) {
+      sendError(res, 400, "cross_board_move");
+      return;
+    }
+
+    const siblings = sortByRank(
+      await prisma.card.findMany({ where: { listId: targetListId, archivedAt: null } }),
+    );
+    let rank: string;
+    if (targetListId === source.listId) {
+      const index = siblings.findIndex((c) => c.id === source.id);
+      const prevRank = index >= 0 ? siblings[index].rank : siblings.length > 0 ? siblings[siblings.length - 1].rank : null;
+      const nextRank = index >= 0 && index + 1 < siblings.length ? siblings[index + 1].rank : null;
+      rank = rankBetween(prevRank, nextRank);
+    } else {
+      rank = rankAtEnd(siblings.length > 0 ? siblings[siblings.length - 1].rank : null);
+    }
+
+    const created = await prisma.$transaction(async (tx) => {
+      const copy = await tx.card.create({
+        data: {
+          listId: targetListId,
+          title: `Copy of ${source.title}`,
+          description: source.description,
+          startDate: source.startDate,
+          dueDate: source.dueDate,
+          rank,
+        },
+      });
+      if (source.labels.length > 0) {
+        await tx.cardLabel.createMany({
+          data: source.labels.map((link) => ({ cardId: copy.id, labelId: link.labelId })),
+        });
+      }
+      for (const checklist of sortByRank(source.checklists)) {
+        const newChecklist = await tx.checklist.create({
+          data: { cardId: copy.id, title: checklist.title, rank: checklist.rank },
+        });
+        const items = sortByRank(checklist.items);
+        if (items.length > 0) {
+          await tx.checklistItem.createMany({
+            data: items.map((item) => ({
+              checklistId: newChecklist.id,
+              content: item.content,
+              isDone: item.isDone,
+              rank: item.rank,
+            })),
+          });
+        }
+      }
+      return copy;
+    });
+
+    const card = await prisma.card.findUniqueOrThrow({
+      where: { id: created.id },
+      include: cardInclude,
+    });
+
+    await writeAudit({
+      actorId: userId,
+      action: AUDIT_ACTIONS.CARD_CREATE,
+      entityType: "Card",
+      entityId: card.id,
+      ipAddress: req.ip ?? null,
+      metadataJson: { boardId: access.board.id, listId: targetListId, duplicatedFrom: source.id },
+    });
+
+    emitToBoard(access.board.id, SOCKET_EVENTS.cardCreated, {
+      boardId: access.board.id,
+      card: toCardDto(card),
+    });
+
+    const activity = await recordActivity({
+      boardId: access.board.id,
+      cardId: card.id,
+      actorId: userId,
+      verb: "card.created",
+      payload: { listId: targetListId, duplicatedFrom: source.id },
+    });
+    if (activity) {
+      emitToBoard(access.board.id, SOCKET_EVENTS.activityCreated, {
+        boardId: access.board.id,
+        activity,
+      });
+    }
+
+    const body: CardResponse = { card: toCardDto(card) };
+    res.status(201).json(body);
   });
 
   // Assign a board/workspace member to a card.

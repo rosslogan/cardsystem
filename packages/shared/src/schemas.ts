@@ -473,8 +473,17 @@ export type OkResponse = z.infer<typeof OkResponseSchema>;
 // ---------------------------------------------------------------------------
 
 /** Due-date buckets offered by the board filter bar. */
-export const DueFilterSchema = z.enum(["overdue", "due_soon", "no_due_date", "has_due_date"]);
+export const DueFilterSchema = z.enum([
+  "overdue",
+  "due_soon",
+  "no_due_date",
+  "has_due_date",
+  "completed",
+]);
 export type DueFilter = z.infer<typeof DueFilterSchema>;
+
+/** Assignee-filter sentinel matching cards with no assignees. */
+export const UNASSIGNED_ASSIGNEE = "unassigned";
 
 const csvIds = z
   .union([z.string(), z.array(z.string())])
@@ -675,6 +684,49 @@ export const MoveCardSchema = z.object({
   afterCardId: IdSchema.nullish(),
 });
 export type MoveCardInput = z.infer<typeof MoveCardSchema>;
+
+// ---------------------------------------------------------------------------
+// List actions & duplication (M3.2)
+// ---------------------------------------------------------------------------
+
+/** Duplicate a card, optionally into another list on the same board. */
+export const DuplicateCardSchema = z.object({ targetListId: IdSchema.optional() }).strict();
+export type DuplicateCardInput = z.infer<typeof DuplicateCardSchema>;
+
+/** Copy a list (and its non-archived cards) within the same board. */
+export const CopyListSchema = z
+  .object({ name: z.string().trim().min(1).max(200).optional() })
+  .strict();
+export type CopyListInput = z.infer<typeof CopyListSchema>;
+
+/** Deterministic sort keys for a list's cards. */
+export const ListSortKeySchema = z.enum([
+  "dueDateAsc",
+  "dueDateDesc",
+  "titleAsc",
+  "createdAtDesc",
+]);
+export type ListSortKey = z.infer<typeof ListSortKeySchema>;
+
+export const SortListCardsSchema = z.object({ by: ListSortKeySchema }).strict();
+export type SortListCardsInput = z.infer<typeof SortListCardsSchema>;
+
+export const MoveAllCardsSchema = z.object({ targetListId: IdSchema }).strict();
+export type MoveAllCardsInput = z.infer<typeof MoveAllCardsSchema>;
+
+/** Result of a list sort: the list plus its newly ordered cards. */
+export const SortListResponseSchema = z.object({
+  list: ListDtoSchema,
+  cards: z.array(CardDtoSchema),
+});
+export type SortListResponse = z.infer<typeof SortListResponseSchema>;
+
+/** Result of moving every card out of a list. */
+export const MoveAllCardsResponseSchema = z.object({
+  moved: z.number().int().nonnegative(),
+  targetListId: IdSchema,
+});
+export type MoveAllCardsResponse = z.infer<typeof MoveAllCardsResponseSchema>;
 
 // ---------------------------------------------------------------------------
 // Comments & activity streams (M4.0)

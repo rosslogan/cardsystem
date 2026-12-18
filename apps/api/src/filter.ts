@@ -1,4 +1,4 @@
-import type { BoardFilter, DueFilter } from "@cardsystem/shared";
+import { UNASSIGNED_ASSIGNEE, type BoardFilter, type DueFilter } from "@cardsystem/shared";
 import type { CardWithRelations } from "./dto";
 
 /**
@@ -35,7 +35,9 @@ export function resolveFilter(filter: BoardFilter): ResolvedFilter {
     labelIds: filter.labelIds,
     assigneeIds: filter.assigneeIds,
     dueFilter: filter.dueFilter ?? null,
-    includeArchived: filter.includeArchived,
+    // The `completed` bucket matches archived (completed) cards, so it must
+    // look past the default archived exclusion.
+    includeArchived: filter.includeArchived || filter.dueFilter === "completed",
     active,
   };
 }
@@ -63,12 +65,16 @@ export function matchesFilter(
 ): boolean {
   if (!filter.includeArchived && card.archivedAt !== null) return false;
 
+  // `completed` = archived (done/closed) cards, regardless of due date.
+  if (filter.dueFilter === "completed") return card.archivedAt !== null;
+
   if (filter.q !== null) {
     const haystack = `${card.title}\n${card.description ?? ""}`.toLowerCase();
     if (!haystack.includes(filter.q)) return false;
   }
 
-  // Multi-select filters match ANY of the selected values.
+  // Multi-select filters match ANY of the selected values; `unassigned`
+  // matches cards with no assignees at all.
   if (filter.labelIds.length > 0) {
     const attached = new Set(card.labels.map((link) => link.labelId));
     if (!filter.labelIds.some((id) => attached.has(id))) return false;
@@ -76,7 +82,10 @@ export function matchesFilter(
 
   if (filter.assigneeIds.length > 0) {
     const assigned = new Set(card.assignees.map((entry) => entry.userId));
-    if (!filter.assigneeIds.some((id) => assigned.has(id))) return false;
+    const wantsUnassigned = filter.assigneeIds.includes(UNASSIGNED_ASSIGNEE);
+    const matchesSelected = filter.assigneeIds.some((id) => assigned.has(id));
+    const matchesUnassigned = wantsUnassigned && card.assignees.length === 0;
+    if (!matchesSelected && !matchesUnassigned) return false;
   }
 
   if (filter.dueFilter !== null) {
