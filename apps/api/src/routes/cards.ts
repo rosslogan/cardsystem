@@ -4,11 +4,12 @@ import {
   SOCKET_EVENTS,
   UpdateCardSchema,
   type CardResponse,
+  type OkResponse,
 } from "@cardsystem/shared";
 import { Router, type Request, type Response } from "express";
 import type { AppConfig } from "../config";
 import { AUDIT_ACTIONS, writeAudit } from "../audit";
-import { auditAuthzDenied, canEditBoardContent, getCardAccess } from "../access";
+import { auditAuthzDenied, canEditBoardContent, canManageBoard, getCardAccess } from "../access";
 import { prisma } from "../db";
 import { cardInclude, toCardDto } from "../dto";
 import { sendError, sendValidationError } from "../http";
@@ -20,7 +21,7 @@ import { createCardLabelsRouter } from "./labels";
 import { createCardCommentsRouter } from "./comments";
 import { createCardActivityRouter } from "./activity";
 import { createCardAttachmentsRouter } from "./attachments";
-import type { StorageProvider } from "../storage";
+import { removeStoredObjects, type StorageProvider } from "../storage";
 import { recordActivity } from "../activity";
 import { notifyNewMentions } from "../notifications";
 
@@ -163,12 +164,13 @@ export function createCardsRouter(config: AppConfig, storage: StorageProvider): 
         : wasArchived && !nowArchived
           ? "card.restored"
           : "card.updated";
+    const changedFields = Object.keys(data).filter((key) => key !== "archivedAt");
     const activity = await recordActivity({
       boardId: access.board.id,
       cardId,
       actorId: userId,
       verb,
-      payload: { listId: access.list.id, archived: nowArchived },
+      payload: { listId: access.list.id, archived: nowArchived, fields: changedFields },
     });
     if (activity) {
       emitToBoard(access.board.id, SOCKET_EVENTS.activityCreated, {
@@ -450,6 +452,51 @@ export function createCardsRouter(config: AppConfig, storage: StorageProvider): 
     });
 
     const body: CardResponse = { card: toCardDto(updated) };
+    res.status(200).json(body);
+  });
+
+  // Permanently delete a card (board ADMIN). Attachment bytes are removed from
+  // storage first so nothing is orphaned, then the row cascades.
+  router.delete("/:cardId/permanent", async (req: Request, res: Response) => {
+    const userId = req.user!.id;
+    const cardId = req.params.cardId;
+    const access = await getCardAccess(userId, cardId);
+
+    if (access.status === "not_found") {
+      sendError(res, 404, "card_not_found");
+      return;
+    }
+    if (
+      access.status === "forbidden" ||
+      !canManageBoard(access.effectiveBoardRole, access.workspaceMembership?.role)
+    ) {
+      await auditAuthzDenied(req, "card.delete", "Card", cardId);
+      sendError(res, 403, "forbidden");
+      return;
+    }
+
+    const boardId = access.board.id;
+    const listId = access.card.listId;
+    const attachments = await prisma.attachment.findMany({
+      where: { cardId },
+      select: { storageKey: true },
+    });
+
+    await prisma.card.delete({ where: { id: cardId } });
+    const removed = await removeStoredObjects(storage, attachments.map((row) => row.storageKey));
+
+    await writeAudit({
+      actorId: userId,
+      action: AUDIT_ACTIONS.CARD_DELETE,
+      entityType: "Card",
+      entityId: cardId,
+      ipAddress: req.ip ?? null,
+      metadataJson: { boardId, listId, attachmentsRemoved: removed },
+    });
+
+    emitToBoard(boardId, SOCKET_EVENTS.cardDeleted, { boardId, cardId, listId });
+
+    const body: OkResponse = { ok: true };
     res.status(200).json(body);
   });
 

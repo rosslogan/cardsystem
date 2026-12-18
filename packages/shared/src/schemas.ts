@@ -541,6 +541,10 @@ export const CardDtoSchema = z.object({
   assignees: z.array(CardAssigneeDtoSchema),
   labels: z.array(LabelDtoSchema),
   checklists: z.array(ChecklistDtoSchema),
+  /** Number of comments on the card (count only - never the bodies). */
+  commentCount: z.number().int().nonnegative(),
+  /** Number of attachments on the card. */
+  attachmentCount: z.number().int().nonnegative(),
   createdAt: TimestampSchema,
   updatedAt: TimestampSchema,
 });
@@ -638,6 +642,13 @@ export const BoardDetailResponseSchema = z.object({
   summary: BoardFilterSummarySchema,
 });
 export type BoardDetailResponse = z.infer<typeof BoardDetailResponseSchema>;
+
+/** Archived lists and archived cards on a board (for the Archived drawer). */
+export const ArchivedBoardResponseSchema = z.object({
+  lists: z.array(ListDtoSchema),
+  cards: z.array(CardDtoSchema),
+});
+export type ArchivedBoardResponse = z.infer<typeof ArchivedBoardResponseSchema>;
 
 // ---------------------------------------------------------------------------
 // Reordering / moves (M1.2)

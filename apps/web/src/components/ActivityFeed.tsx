@@ -1,18 +1,46 @@
 import type { ActivityItemDto } from "@cardsystem/shared";
 
 /** Human-readable label for a structural activity verb. */
-export function describeVerb(verb: ActivityItemDto["verb"]): string {
-  const [entity, action] = verb.split(".");
-  const noun = entity === "card" ? "card" : entity === "list" ? "list" : entity === "comment" ? "comment" : "board";
-  const past: Record<string, string> = {
-    created: "created",
-    updated: "updated",
-    archived: "archived",
-    restored: "restored",
-    moved: "moved",
-    deleted: "deleted",
+export function describeVerb(
+  verb: ActivityItemDto["verb"],
+  payload?: Record<string, unknown> | null,
+): string {
+  const friendly: Record<string, string> = {
+    "board.updated": "updated the board",
+    "list.created": "created a list",
+    "list.updated": "updated a list",
+    "list.archived": "archived a list",
+    "list.moved": "moved a list",
+    "card.created": "created a card",
+    "card.updated": "updated a card",
+    "card.archived": "archived a card",
+    "card.restored": "restored a card",
+    "card.moved": "moved a card",
+    "comment.created": "added a comment",
+    "comment.updated": "edited a comment",
+    "comment.deleted": "deleted a comment",
+    "attachment.created": "attached a file",
+    "attachment.deleted": "removed a file",
   };
-  return `${past[action] ?? action} a ${noun}`;
+  const base = friendly[verb] ?? verb.replace(".", " ");
+
+  // Card updates carry a structural `fields` list (never values), so we can say
+  // *what* changed (e.g. the due date) without touching card content.
+  if (verb === "card.updated" && payload && Array.isArray(payload.fields)) {
+    const labels: Record<string, string> = {
+      dueDate: "due date",
+      startDate: "start date",
+      description: "description",
+      title: "title",
+    };
+    const changed = (payload.fields as unknown[])
+      .filter((field): field is string => typeof field === "string")
+      .map((field) => labels[field])
+      .filter((label): label is string => Boolean(label));
+    if (changed.length > 0) return `updated a card's ${changed.join(" and ")}`;
+  }
+
+  return base;
 }
 
 function formatTime(iso: string): string {
@@ -45,7 +73,7 @@ export default function ActivityFeed({
           className="flex flex-wrap items-baseline gap-1 text-xs text-slate-500"
         >
           <span className="font-medium text-slate-600">{item.actorName ?? "Someone"}</span>
-          <span>{describeVerb(item.verb)}</span>
+          <span>{describeVerb(item.verb, item.payload)}</span>
           <span className="text-slate-400">· {formatTime(item.createdAt)}</span>
         </li>
       ))}

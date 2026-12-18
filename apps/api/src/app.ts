@@ -86,8 +86,8 @@ export function createApp(config: AppConfig, deps: AppDependencies = {}): Expres
   app.use("/api/auth", createAuthRouter(config));
   app.use("/api/auth/sso", createSsoRouter(config, oidc, ssoFlows));
   app.use("/api/workspaces", createWorkspacesRouter(config));
-  app.use("/api/boards", createBoardsRouter(config));
-  app.use("/api/lists", createListsRouter(config));
+  app.use("/api/boards", createBoardsRouter(config, storage));
+  app.use("/api/lists", createListsRouter(config, storage));
   app.use("/api/cards", createCardsRouter(config, storage));
   app.use("/api/attachments", createAttachmentsRouter(config, storage));
   app.use("/api/comments", createCommentsRouter(config));

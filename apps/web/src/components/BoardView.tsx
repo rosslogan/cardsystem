@@ -4,6 +4,7 @@ import {
   CARD_DETAIL_EVENTS,
   SOCKET_EVENTS,
   type ActivityItemDto,
+  type ArchivedBoardResponse,
   type BoardJoinAck,
   type BoardPresencePayload,
   type PresenceViewer,
@@ -33,7 +34,10 @@ import {
   archiveList,
   createCard,
   createList,
+  deleteCardPermanent,
+  deleteListPermanent,
   getBoard,
+  listArchived,
   listBoardActivity,
   moveCard,
   moveList,
@@ -124,6 +128,22 @@ export default function BoardView({
   }, [data]);
 
   const theme: BoardTheme = resolveBoardTheme(themeId, customAccent);
+
+  // Archived drawer: archived lists + cards, restorable (edit) or purged (admin).
+  const [showArchived, setShowArchived] = useState(false);
+  const [archived, setArchived] = useState<ArchivedBoardResponse | null>(null);
+
+  const reloadArchived = useCallback(async () => {
+    try {
+      setArchived(await listArchived(boardId));
+    } catch (err) {
+      setError(describeApiError(err));
+    }
+  }, [boardId]);
+
+  useEffect(() => {
+    if (showArchived) void reloadArchived();
+  }, [showArchived, reloadArchived, liveTick]);
 
   // Filter state is debounced so typing in the search box does not fire a
   // request per keystroke, while select/chip changes settle almost instantly.
@@ -271,6 +291,15 @@ export default function BoardView({
       }
     },
     [reload],
+  );
+
+  // Apply an archived-item action, then refresh both the board and the drawer.
+  const applyArchived = useCallback(
+    async (action: () => Promise<unknown>) => {
+      await run(action);
+      await reloadArchived();
+    },
+    [run, reloadArchived],
   );
 
   const canEdit = data !== null && data.board.role !== "VIEWER";
@@ -481,6 +510,20 @@ export default function BoardView({
           >
             {roomy ? "Comfortable" : "Compact"}
           </button>
+          <button
+            type="button"
+            data-testid="archived-toggle"
+            aria-pressed={showArchived}
+            onClick={() => setShowArchived((value) => !value)}
+            title="Show archived cards and lists"
+            className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+              showArchived
+                ? "border-slate-900 bg-slate-900 text-white"
+                : "border-slate-300 text-slate-600 hover:bg-slate-50"
+            }`}
+          >
+            Archived
+          </button>
           <div className="flex items-center gap-1.5 rounded-lg border border-slate-300 px-2 py-1 text-xs text-slate-600">
             <label htmlFor="board-theme-select" className="font-medium">
               Theme
@@ -600,6 +643,109 @@ export default function BoardView({
         members={data?.members ?? []}
         summary={data?.summary ?? null}
       />
+
+      {showArchived ? (
+        <aside
+          data-testid="archived-panel"
+          className="rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-200"
+        >
+          <div className="mb-3 flex items-center justify-between">
+            <h3 className="text-sm font-semibold text-slate-800">Archived items</h3>
+            <button
+              type="button"
+              data-testid="archived-close"
+              onClick={() => setShowArchived(false)}
+              className="rounded px-2 py-1 text-xs text-slate-500 transition hover:text-slate-900"
+            >
+              Close
+            </button>
+          </div>
+
+          <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
+            Lists
+          </h4>
+          {archived && archived.lists.length > 0 ? (
+            <ul className="mb-4 flex flex-col gap-1.5" data-testid="archived-lists">
+              {archived.lists.map((list) => (
+                <li
+                  key={list.id}
+                  data-testid="archived-list-row"
+                  className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-1.5 text-sm ring-1 ring-slate-200"
+                >
+                  <span className="truncate text-slate-700">{list.name}</span>
+                  <span className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      data-testid="archived-restore-list"
+                      disabled={!canEdit}
+                      onClick={() =>
+                        void applyArchived(() => updateList(list.id, { archived: false }))
+                      }
+                      className="rounded px-2 py-0.5 text-xs font-medium text-slate-600 transition hover:text-slate-900 disabled:opacity-40"
+                    >
+                      Restore
+                    </button>
+                    {canModerate ? (
+                      <button
+                        type="button"
+                        data-testid="archived-delete-list"
+                        onClick={() => void applyArchived(() => deleteListPermanent(list.id))}
+                        className="rounded px-2 py-0.5 text-xs font-medium text-red-600 transition hover:text-red-800"
+                      >
+                        Delete
+                      </button>
+                    ) : null}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mb-4 text-xs text-slate-400">No archived lists.</p>
+          )}
+
+          <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
+            Cards
+          </h4>
+          {archived && archived.cards.length > 0 ? (
+            <ul className="flex flex-col gap-1.5" data-testid="archived-cards">
+              {archived.cards.map((card) => (
+                <li
+                  key={card.id}
+                  data-testid="archived-card-row"
+                  className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-1.5 text-sm ring-1 ring-slate-200"
+                >
+                  <span className="truncate text-slate-700">{card.title}</span>
+                  <span className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      data-testid="archived-restore-card"
+                      disabled={!canEdit}
+                      onClick={() =>
+                        void applyArchived(() => updateCard(card.id, { archivedAt: null }))
+                      }
+                      className="rounded px-2 py-0.5 text-xs font-medium text-slate-600 transition hover:text-slate-900 disabled:opacity-40"
+                    >
+                      Restore
+                    </button>
+                    {canModerate ? (
+                      <button
+                        type="button"
+                        data-testid="archived-delete-card"
+                        onClick={() => void applyArchived(() => deleteCardPermanent(card.id))}
+                        className="rounded px-2 py-0.5 text-xs font-medium text-red-600 transition hover:text-red-800"
+                      >
+                        Delete
+                      </button>
+                    ) : null}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-xs text-slate-400">No archived cards.</p>
+          )}
+        </aside>
+      ) : null}
 
       {view === "calendar" ? (
         <CalendarView
@@ -1013,6 +1159,22 @@ function SortableCardItem({
             </span>
             due {card.dueDate.slice(0, 10)}
             {status === "overdue" ? <span>· overdue</span> : status === "due-soon" ? <span>· due soon</span> : null}
+          </span>
+        ) : null}
+        {card.commentCount > 0 || card.attachmentCount > 0 ? (
+          <span className="mt-1 flex items-center gap-2 text-[11px] font-medium text-slate-600">
+            {card.commentCount > 0 ? (
+              <span data-testid="card-comment-count" className="inline-flex items-center gap-1">
+                <span aria-hidden="true">💬</span>
+                {card.commentCount}
+              </span>
+            ) : null}
+            {card.attachmentCount > 0 ? (
+              <span data-testid="card-attachment-count" className="inline-flex items-center gap-1">
+                <span aria-hidden="true">📎</span>
+                {card.attachmentCount}
+              </span>
+            ) : null}
           </span>
         ) : null}
       </button>

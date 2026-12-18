@@ -122,6 +122,8 @@ export type CardWithRelations = Card & {
   assignees: Array<CardAssignee & { user: User }>;
   labels: Array<CardLabel & { label: Label }>;
   checklists: Array<Checklist & { items: ChecklistItem[] }>;
+  /** Comment/attachment totals for the board card badges. */
+  _count: { comments: number; attachments: number };
 };
 
 /** Prisma include used everywhere a card DTO is produced. `as const` + `satisfies`
@@ -131,6 +133,7 @@ export const cardInclude = {
   assignees: { include: { user: true } },
   labels: { include: { label: true } },
   checklists: { include: { items: true } },
+  _count: { select: { comments: true, attachments: true } },
 } as const satisfies Prisma.CardInclude;
 
 export function toCardDto(card: CardWithRelations): CardDto {
@@ -150,6 +153,8 @@ export function toCardDto(card: CardWithRelations): CardDto {
       .map((link) => toLabelDto(link.label))
       .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)),
     checklists: sortByRank(card.checklists).map(toChecklistDto),
+    commentCount: card._count.comments,
+    attachmentCount: card._count.attachments,
     createdAt: card.createdAt.toISOString(),
     updatedAt: card.updatedAt.toISOString(),
   };

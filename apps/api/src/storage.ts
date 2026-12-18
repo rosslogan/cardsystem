@@ -165,3 +165,26 @@ export function createStorageProvider(config: AppConfig): StorageProvider {
     allowedMimeTypes: config.ALLOWED_UPLOAD_MIME_TYPES,
   });
 }
+
+/**
+ * Best-effort removal of a batch of stored objects.
+ *
+ * Used when a card/list/board is permanently deleted so its attachment bytes do
+ * not linger on disk as orphans. Each removal is independent and never throws,
+ * so one missing file cannot abort a deletion; the removed count is returned.
+ */
+export async function removeStoredObjects(
+  storage: StorageProvider,
+  keys: string[],
+): Promise<number> {
+  let removed = 0;
+  for (const key of keys) {
+    try {
+      await storage.remove(key);
+      removed += 1;
+    } catch {
+      // Ignore: the object may already be gone; the DB row is being removed anyway.
+    }
+  }
+  return removed;
+}

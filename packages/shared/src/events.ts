@@ -31,10 +31,12 @@ export const SOCKET_EVENTS = {
   listCreated: "list.created",
   listUpdated: "list.updated",
   listArchived: "list.archived",
+  listDeleted: "list.deleted",
   listMoved: "list.moved",
   cardCreated: "card.created",
   cardUpdated: "card.updated",
   cardArchived: "card.archived",
+  cardDeleted: "card.deleted",
   cardMoved: "card.moved",
   cardAssigneeUpdated: "card.assignee.updated",
   cardLabelUpdated: "card.label.updated",
@@ -59,10 +61,12 @@ export const BOARD_BROADCAST_EVENTS = [
   SOCKET_EVENTS.listCreated,
   SOCKET_EVENTS.listUpdated,
   SOCKET_EVENTS.listArchived,
+  SOCKET_EVENTS.listDeleted,
   SOCKET_EVENTS.listMoved,
   SOCKET_EVENTS.cardCreated,
   SOCKET_EVENTS.cardUpdated,
   SOCKET_EVENTS.cardArchived,
+  SOCKET_EVENTS.cardDeleted,
   SOCKET_EVENTS.cardMoved,
   SOCKET_EVENTS.cardAssigneeUpdated,
   SOCKET_EVENTS.cardLabelUpdated,
@@ -137,15 +141,27 @@ export const BoardPresencePayloadSchema = z.object({
 });
 export type BoardPresencePayload = z.infer<typeof BoardPresencePayloadSchema>;
 
-/** Sent to a user whose access to a board was revoked. */
+/** Sent to a user whose access to a board was revoked, or when it is deleted. */
 export const BoardRemovedPayloadSchema = z.object({
   boardId: IdSchema,
-  reason: z.enum(["member_removed", "access_revoked"]),
+  reason: z.enum(["member_removed", "access_revoked", "deleted"]),
 });
 export type BoardRemovedPayload = z.infer<typeof BoardRemovedPayloadSchema>;
 
 export const ListEventPayloadSchema = z.object({ boardId: IdSchema, list: ListDtoSchema });
 export type ListEventPayload = z.infer<typeof ListEventPayloadSchema>;
+
+/** List permanently deleted (cascades its cards); carries ids only. */
+export const ListDeletedPayloadSchema = z.object({ boardId: IdSchema, listId: IdSchema });
+export type ListDeletedPayload = z.infer<typeof ListDeletedPayloadSchema>;
+
+/** Card permanently deleted; carries ids only (no content). */
+export const CardDeletedPayloadSchema = z.object({
+  boardId: IdSchema,
+  cardId: IdSchema,
+  listId: IdSchema,
+});
+export type CardDeletedPayload = z.infer<typeof CardDeletedPayloadSchema>;
 
 export const CardEventPayloadSchema = z.object({ boardId: IdSchema, card: CardDtoSchema });
 export type CardEventPayload = z.infer<typeof CardEventPayloadSchema>;
@@ -196,10 +212,12 @@ export interface SocketEventPayloadMap {
   [SOCKET_EVENTS.listCreated]: ListEventPayload;
   [SOCKET_EVENTS.listUpdated]: ListEventPayload;
   [SOCKET_EVENTS.listArchived]: ListEventPayload;
+  [SOCKET_EVENTS.listDeleted]: ListDeletedPayload;
   [SOCKET_EVENTS.listMoved]: ListEventPayload;
   [SOCKET_EVENTS.cardCreated]: CardEventPayload;
   [SOCKET_EVENTS.cardUpdated]: CardEventPayload;
   [SOCKET_EVENTS.cardArchived]: CardEventPayload;
+  [SOCKET_EVENTS.cardDeleted]: CardDeletedPayload;
   [SOCKET_EVENTS.cardMoved]: CardEventPayload;
   [SOCKET_EVENTS.cardAssigneeUpdated]: CardEventPayload;
   [SOCKET_EVENTS.cardLabelUpdated]: CardEventPayload;
@@ -227,10 +245,12 @@ export const SOCKET_EVENT_PAYLOAD_SCHEMAS: Record<SocketEventName, z.ZodTypeAny>
   [SOCKET_EVENTS.listCreated]: ListEventPayloadSchema,
   [SOCKET_EVENTS.listUpdated]: ListEventPayloadSchema,
   [SOCKET_EVENTS.listArchived]: ListEventPayloadSchema,
+  [SOCKET_EVENTS.listDeleted]: ListDeletedPayloadSchema,
   [SOCKET_EVENTS.listMoved]: ListEventPayloadSchema,
   [SOCKET_EVENTS.cardCreated]: CardEventPayloadSchema,
   [SOCKET_EVENTS.cardUpdated]: CardEventPayloadSchema,
   [SOCKET_EVENTS.cardArchived]: CardEventPayloadSchema,
+  [SOCKET_EVENTS.cardDeleted]: CardDeletedPayloadSchema,
   [SOCKET_EVENTS.cardMoved]: CardEventPayloadSchema,
   [SOCKET_EVENTS.cardAssigneeUpdated]: CardEventPayloadSchema,
   [SOCKET_EVENTS.cardLabelUpdated]: CardEventPayloadSchema,

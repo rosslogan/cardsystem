@@ -1,5 +1,6 @@
 import {
   ApiErrorSchema,
+  ArchivedBoardResponseSchema,
   AuthConfigResponseSchema,
   AuthSuccessResponseSchema,
   BoardDetailResponseSchema,
@@ -30,6 +31,7 @@ import {
   WorkspaceListResponseSchema,
   WorkspaceMemberResponseSchema,
   WorkspaceResponseSchema,
+  type ArchivedBoardResponse,
   type AuthConfigResponse,
   type AuthSuccessResponse,
   type BoardDetailResponse,
@@ -248,6 +250,21 @@ export function updateBoardTheme(
     method: "PATCH",
     body: input,
   });
+}
+
+/** Archived lists and cards on a board (Archived drawer). */
+export function listArchived(boardId: string): Promise<ArchivedBoardResponse> {
+  return requestJson(`/api/boards/${boardId}/archived`, ArchivedBoardResponseSchema);
+}
+
+/** Permanently delete an archived card (board ADMIN). */
+export function deleteCardPermanent(cardId: string): Promise<OkResponse> {
+  return requestJson(`/api/cards/${cardId}/permanent`, OkResponseSchema, { method: "DELETE" });
+}
+
+/** Permanently delete an archived list and its cards (board ADMIN). */
+export function deleteListPermanent(listId: string): Promise<OkResponse> {
+  return requestJson(`/api/lists/${listId}/permanent`, OkResponseSchema, { method: "DELETE" });
 }
 
 // ---------------------------------------------------------------------------

@@ -7,6 +7,7 @@ import {
   UpdateBoardSchema,
   UpdateBoardThemeSchema,
   type BoardDetailResponse,
+  type ArchivedBoardResponse,
   type BoardMemberResponse,
   type BoardResponse,
   type ListResponse,
@@ -18,6 +19,7 @@ import { AUDIT_ACTIONS, writeAudit } from "../audit";
 import { auditAuthzDenied, canEditBoardContent, canManageBoard, getBoardAccess, getWorkspaceAccess } from "../access";
 import { prisma } from "../db";
 import { toBoardDto, toBoardMemberDto, toCardDto, toLabelDto, toListDto } from "../dto";
+import { cardInclude } from "../dto";
 import { sendError, sendValidationError } from "../http";
 import { rankBetween, resolveInsertNeighbours, sortByRank } from "../rank";
 import { matchesFilter, resolveFilter, scopeOnlyFilter } from "../filter";
@@ -27,8 +29,9 @@ import { createBoardMentionsRouter } from "./mentions";
 import { emitToBoard, kickUserFromBoard } from "../realtime";
 import { recordActivity } from "../activity";
 import { requireAuth } from "../auth/middleware";
+import { removeStoredObjects, type StorageProvider } from "../storage";
 
-export function createBoardsRouter(config: AppConfig): Router {
+export function createBoardsRouter(config: AppConfig, storage: StorageProvider): Router {
   const router = Router();
   router.use(requireAuth(config));
 
@@ -126,6 +129,7 @@ export function createBoardsRouter(config: AppConfig): Router {
               assignees: { include: { user: true } },
               labels: { include: { label: true } },
               checklists: { include: { items: true } },
+              _count: { select: { comments: true, attachments: true } },
             },
           },
         },
@@ -153,6 +157,84 @@ export function createBoardsRouter(config: AppConfig): Router {
       labels: boardLabels.map(toLabelDto),
       summary: { matchedCards, totalCards, active: filter.active },
     };
+    res.status(200).json(body);
+  });
+
+  // Archived lists and cards on the board, for the Archived drawer.
+  router.get("/:boardId/archived", async (req: Request, res: Response) => {
+    const userId = req.user!.id;
+    const boardId = req.params.boardId;
+    const access = await getBoardAccess(userId, boardId);
+
+    if (access.status === "not_found") {
+      sendError(res, 404, "board_not_found");
+      return;
+    }
+    if (access.status === "forbidden") {
+      await auditAuthzDenied(req, "board.archived.read", "Board", boardId);
+      sendError(res, 403, "forbidden");
+      return;
+    }
+
+    const [lists, cards] = await Promise.all([
+      prisma.list.findMany({
+        where: { boardId, archivedAt: { not: null } },
+        orderBy: { updatedAt: "desc" },
+      }),
+      prisma.card.findMany({
+        where: { archivedAt: { not: null }, list: { boardId } },
+        include: cardInclude,
+        orderBy: { updatedAt: "desc" },
+      }),
+    ]);
+
+    const body: ArchivedBoardResponse = {
+      lists: lists.map(toListDto),
+      cards: cards.map(toCardDto),
+    };
+    res.status(200).json(body);
+  });
+
+  // Permanently delete a board and everything under it (board ADMIN). Removes
+  // every attachment byte on the board first so nothing is orphaned.
+  router.delete("/:boardId", async (req: Request, res: Response) => {
+    const userId = req.user!.id;
+    const boardId = req.params.boardId;
+    const access = await getBoardAccess(userId, boardId);
+
+    if (access.status === "not_found") {
+      sendError(res, 404, "board_not_found");
+      return;
+    }
+    if (
+      access.status === "forbidden" ||
+      !canManageBoard(access.effectiveBoardRole, access.workspaceMembership?.role)
+    ) {
+      await auditAuthzDenied(req, "board.delete", "Board", boardId);
+      sendError(res, 403, "forbidden");
+      return;
+    }
+
+    const attachments = await prisma.attachment.findMany({
+      where: { card: { list: { boardId } } },
+      select: { storageKey: true },
+    });
+
+    await prisma.board.delete({ where: { id: boardId } });
+    const removed = await removeStoredObjects(storage, attachments.map((row) => row.storageKey));
+
+    await writeAudit({
+      actorId: userId,
+      action: AUDIT_ACTIONS.BOARD_DELETE,
+      entityType: "Board",
+      entityId: boardId,
+      ipAddress: req.ip ?? null,
+      metadataJson: { attachmentsRemoved: removed },
+    });
+
+    emitToBoard(boardId, SOCKET_EVENTS.boardRemoved, { boardId, reason: "deleted" });
+
+    const body: OkResponse = { ok: true };
     res.status(200).json(body);
   });
 

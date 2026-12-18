@@ -5,11 +5,12 @@ import {
   UpdateListSchema,
   type CardResponse,
   type ListResponse,
+  type OkResponse,
 } from "@cardsystem/shared";
 import { Router, type Request, type Response } from "express";
 import type { AppConfig } from "../config";
 import { AUDIT_ACTIONS, writeAudit } from "../audit";
-import { auditAuthzDenied, canEditBoardContent, getListAccess } from "../access";
+import { auditAuthzDenied, canEditBoardContent, canManageBoard, getListAccess } from "../access";
 import { prisma } from "../db";
 import { toCardDto, toListDto } from "../dto";
 import { cardInclude } from "../dto";
@@ -19,8 +20,9 @@ import { requireAuth } from "../auth/middleware";
 import { emitToBoard } from "../realtime";
 import { recordActivity } from "../activity";
 import { notifyMentionsInText } from "../notifications";
+import { removeStoredObjects, type StorageProvider } from "../storage";
 
-export function createListsRouter(config: AppConfig): Router {
+export function createListsRouter(config: AppConfig, storage: StorageProvider): Router {
   const router = Router();
   router.use(requireAuth(config));
 
@@ -308,6 +310,50 @@ export function createListsRouter(config: AppConfig): Router {
 
     const body: CardResponse = { card: toCardDto(card) };
     res.status(201).json(body);
+  });
+
+  // Permanently delete a list and its cards (board ADMIN). Removes every
+  // attachment byte belonging to the list's cards first, then cascades rows.
+  router.delete("/:listId/permanent", async (req: Request, res: Response) => {
+    const userId = req.user!.id;
+    const listId = req.params.listId;
+    const access = await getListAccess(userId, listId);
+
+    if (access.status === "not_found") {
+      sendError(res, 404, "list_not_found");
+      return;
+    }
+    if (
+      access.status === "forbidden" ||
+      !canManageBoard(access.effectiveBoardRole, access.workspaceMembership?.role)
+    ) {
+      await auditAuthzDenied(req, "list.delete", "List", listId);
+      sendError(res, 403, "forbidden");
+      return;
+    }
+
+    const boardId = access.board.id;
+    const attachments = await prisma.attachment.findMany({
+      where: { card: { listId } },
+      select: { storageKey: true },
+    });
+
+    await prisma.list.delete({ where: { id: listId } });
+    const removed = await removeStoredObjects(storage, attachments.map((row) => row.storageKey));
+
+    await writeAudit({
+      actorId: userId,
+      action: AUDIT_ACTIONS.LIST_DELETE,
+      entityType: "List",
+      entityId: listId,
+      ipAddress: req.ip ?? null,
+      metadataJson: { boardId, attachmentsRemoved: removed },
+    });
+
+    emitToBoard(boardId, SOCKET_EVENTS.listDeleted, { boardId, listId });
+
+    const body: OkResponse = { ok: true };
+    res.status(200).json(body);
   });
 
   return router;
