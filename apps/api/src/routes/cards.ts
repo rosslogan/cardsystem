@@ -27,6 +27,7 @@ import { recordActivity } from "../activity";
 import { notifyNewMentions } from "../notifications";
 import { safeRunAutomationTriggers } from "../automations";
 import { RankPositionError, withRankLock } from "../locks";
+import { buildChangeSnapshot } from "../history";
 
 export function createCardsRouter(config: AppConfig, storage: StorageProvider): Router {
   const router = Router();
@@ -142,6 +143,23 @@ export function createCardsRouter(config: AppConfig, storage: StorageProvider): 
     });
 
     const nowArchived = updated.archivedAt !== null;
+    // Zero-PHI edit history: field digests/lengths only.
+    const history = buildChangeSnapshot(
+      {
+        title: access.card.title,
+        description: access.card.description,
+        startDate: access.card.startDate,
+        dueDate: access.card.dueDate,
+        archivedAt: access.card.archivedAt,
+      },
+      {
+        title: updated.title,
+        description: updated.description,
+        startDate: updated.startDate,
+        dueDate: updated.dueDate,
+        archivedAt: updated.archivedAt,
+      },
+    );
     await writeAudit({
       actorId: userId,
       action: !wasArchived && nowArchived ? AUDIT_ACTIONS.CARD_ARCHIVE : AUDIT_ACTIONS.CARD_UPDATE,
@@ -152,6 +170,7 @@ export function createCardsRouter(config: AppConfig, storage: StorageProvider): 
         boardId: access.board.id,
         listId: access.list.id,
         archived: nowArchived,
+        history,
       },
     });
 
@@ -296,13 +315,16 @@ export function createCardsRouter(config: AppConfig, storage: StorageProvider): 
     }
 
     // Event trigger: a card landed in a list.
-    await safeRunAutomationTriggers({
-      type: "CARD_MOVED_TO_LIST",
-      boardId: access.board.id,
-      cardId,
-      toListId: targetListId,
-      actorId: userId,
-    });
+    await safeRunAutomationTriggers(
+      {
+        type: "CARD_MOVED_TO_LIST",
+        boardId: access.board.id,
+        cardId,
+        toListId: targetListId,
+        actorId: userId,
+      },
+      config.AUTOMATION_SYSTEM_ACTOR_EMAIL,
+    );
 
     const body: CardResponse = { card: toCardDto(updated) };
     res.status(200).json(body);

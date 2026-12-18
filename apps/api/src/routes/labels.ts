@@ -259,13 +259,16 @@ export function createCardLabelsRouter(config: AppConfig): Router {
     });
     if (!existing) {
       // Event trigger: a label was added to a card.
-      await safeRunAutomationTriggers({
-        type: "LABEL_ADDED",
-        boardId: access.board.id,
-        cardId,
-        labelId: label.id,
-        actorId: userId,
-      });
+      await safeRunAutomationTriggers(
+        {
+          type: "LABEL_ADDED",
+          boardId: access.board.id,
+          cardId,
+          labelId: label.id,
+          actorId: userId,
+        },
+        config.AUTOMATION_SYSTEM_ACTOR_EMAIL,
+      );
     }
     res.status(existing ? 200 : 201).json(body);
   });

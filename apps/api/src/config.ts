@@ -87,6 +87,14 @@ const EnvSchema = z.object({
   AUTH_RATE_LIMIT_WINDOW_SECONDS: z.coerce.number().int().positive().default(300),
   AUTH_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(20),
   SSO_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(30),
+  // Automation due-date sweep: opt-in, in-process interval (no external cron).
+  AUTOMATION_SWEEP_ENABLED: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((value) => value === "true"),
+  AUTOMATION_SWEEP_INTERVAL_MS: z.coerce.number().int().positive().default(60_000),
+  // Optional system actor (by email) used to attribute POST_SYSTEM_COMMENT.
+  AUTOMATION_SYSTEM_ACTOR_EMAIL: z.string().trim().email().max(254).optional(),
 });
 
 export type AppConfig = z.infer<typeof EnvSchema> & {

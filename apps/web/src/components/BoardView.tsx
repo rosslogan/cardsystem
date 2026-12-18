@@ -312,6 +312,12 @@ export default function BoardView({
 
   const canEdit = data !== null && data.board.role !== "VIEWER";
   const canModerate = data !== null && data.board.role === "ADMIN";
+  // Theme editing matches the API's board authz: a board ADMIN, or a workspace
+  // OWNER/ADMIN, without requiring a direct board ADMIN membership.
+  const canManageTheme =
+    canModerate ||
+    data?.callerWorkspaceRole === "OWNER" ||
+    data?.callerWorkspaceRole === "ADMIN";
   const canDrag = canEdit && !mutating;
 
   // Close the list actions menu when clicking outside of it.
@@ -674,7 +680,7 @@ export default function BoardView({
               data-testid="board-theme-select"
               aria-label="Board theme"
               value={themeId}
-              disabled={!canModerate}
+              disabled={!canManageTheme}
               onChange={(event) => {
                 const next = event.target.value;
                 setThemeId(next);
@@ -707,7 +713,7 @@ export default function BoardView({
               type="color"
               aria-label="Custom accent colour"
               value={customAccent ?? theme.accent}
-              disabled={!canModerate}
+              disabled={!canManageTheme}
               onChange={(event) => {
                 const hex = event.target.value;
                 setCustomAccent(hex);
@@ -723,7 +729,7 @@ export default function BoardView({
             {customAccent ? (
               <button
                 type="button"
-                disabled={!canModerate}
+                disabled={!canManageTheme}
                 onClick={() => {
                   setCustomAccent(null);
                   void run(() =>

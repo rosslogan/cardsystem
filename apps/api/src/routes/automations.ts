@@ -180,7 +180,7 @@ export function createBoardAutomationsRouter(config: AppConfig): Router {
       return;
     }
 
-    const result = await sweepDueDateAutomations(boardId);
+    const result = await sweepDueDateAutomations(boardId, new Date(), config.AUTOMATION_SYSTEM_ACTOR_EMAIL);
     const body: AutomationSweepResponse = result;
     res.status(200).json(body);
   });

@@ -649,6 +649,8 @@ export const BoardDetailResponseSchema = z.object({
   lists: z.array(ListWithCardsSchema),
   labels: z.array(LabelDtoSchema),
   summary: BoardFilterSummarySchema,
+  /** The caller's workspace role, so the client can mirror board-manage authz. */
+  callerWorkspaceRole: WorkspaceRoleSchema.nullable(),
 });
 export type BoardDetailResponse = z.infer<typeof BoardDetailResponseSchema>;
 

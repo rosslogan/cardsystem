@@ -4,6 +4,7 @@ import { createApp } from "./app";
 import { logger, describeError } from "./logger";
 import { disconnectDatabase } from "./db";
 import { initRealtime } from "./realtime";
+import { createAutomationSweeper } from "./scheduler";
 
 async function main(): Promise<void> {
   const config = loadConfig();
@@ -21,8 +22,13 @@ async function main(): Promise<void> {
     });
   });
 
+  // Opt-in due-date automation sweep (no external cron). No-op unless enabled.
+  const sweeper = createAutomationSweeper(config);
+  sweeper.start();
+
   const shutdown = async (signal: string): Promise<void> => {
     logger.info("shutdown_started", { event: signal });
+    sweeper.stop();
     io.close();
     httpServer.close();
     try {

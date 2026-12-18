@@ -323,12 +323,15 @@ export function createChecklistItemsRouter(config: AppConfig): Router {
         }),
       ]);
       if (total > 0 && remaining === 0) {
-        await safeRunAutomationTriggers({
-          type: "CHECKLIST_COMPLETED",
-          boardId: access.board.id,
-          cardId: access.checklist.cardId,
-          actorId: userId,
-        });
+        await safeRunAutomationTriggers(
+          {
+            type: "CHECKLIST_COMPLETED",
+            boardId: access.board.id,
+            cardId: access.checklist.cardId,
+            actorId: userId,
+          },
+          config.AUTOMATION_SYSTEM_ACTOR_EMAIL,
+        );
       }
     }
 

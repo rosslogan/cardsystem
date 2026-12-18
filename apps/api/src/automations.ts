@@ -29,10 +29,12 @@ const SYSTEM_AUTOMATION = "system:automation";
 export interface AutomationContext {
   depth: number;
   visited: Set<string>;
+  /** Optional system actor (by email) used to attribute POST_SYSTEM_COMMENT. */
+  systemActorEmail?: string;
 }
 
-export function newAutomationContext(): AutomationContext {
-  return { depth: 0, visited: new Set<string>() };
+export function newAutomationContext(systemActorEmail?: string): AutomationContext {
+  return { depth: 0, visited: new Set<string>(), systemActorEmail };
 }
 
 export type TriggerEvent =
@@ -167,13 +169,24 @@ async function applyArchive(rule: AutomationRule, cardId: string): Promise<Actio
   return {};
 }
 
-async function applySystemComment(rule: AutomationRule, cardId: string): Promise<ActionOutcome | null> {
+async function applySystemComment(
+  rule: AutomationRule,
+  cardId: string,
+  context: AutomationContext,
+): Promise<ActionOutcome | null> {
   const { commentTemplate } = actionConfig(rule);
-  // The comment is authored by whoever created the rule (never an anonymous
-  // row); the body is the fixed, non-PHI template supplied in the config.
-  if (!commentTemplate || !rule.createdById) return null;
+  if (!commentTemplate) return null;
+  // Attribute to the configured system actor when one exists, otherwise fall
+  // back to the rule creator. Never an anonymous row; body is the fixed,
+  // non-PHI template supplied in the config.
+  let authorId = rule.createdById;
+  if (context.systemActorEmail) {
+    const systemUser = await prisma.user.findUnique({ where: { email: context.systemActorEmail } });
+    if (systemUser) authorId = systemUser.id;
+  }
+  if (!authorId) return null;
   const comment = await prisma.comment.create({
-    data: { cardId, authorId: rule.createdById, body: commentTemplate },
+    data: { cardId, authorId, body: commentTemplate },
     include: commentInclude,
   });
   emitToBoard(rule.boardId, SOCKET_EVENTS.commentCreated, {
@@ -185,7 +198,11 @@ async function applySystemComment(rule: AutomationRule, cardId: string): Promise
   return {};
 }
 
-async function applyAction(rule: AutomationRule, cardId: string): Promise<ActionOutcome | null> {
+async function applyAction(
+  rule: AutomationRule,
+  cardId: string,
+  context: AutomationContext,
+): Promise<ActionOutcome | null> {
   switch (rule.actionType) {
     case "ADD_LABEL":
       return applyAddLabel(rule, cardId);
@@ -198,7 +215,7 @@ async function applyAction(rule: AutomationRule, cardId: string): Promise<Action
     case "ARCHIVE_CARD":
       return applyArchive(rule, cardId);
     case "POST_SYSTEM_COMMENT":
-      return applySystemComment(rule, cardId);
+      return applySystemComment(rule, cardId, context);
     default:
       return null;
   }
@@ -230,9 +247,12 @@ export async function runAutomationTriggers(
 }
 
 /** Fire-and-log wrapper for route hooks: automation never breaks the request. */
-export async function safeRunAutomationTriggers(event: TriggerEvent): Promise<void> {
+export async function safeRunAutomationTriggers(
+  event: TriggerEvent,
+  systemActorEmail?: string,
+): Promise<void> {
   try {
-    await runAutomationTriggers(event, newAutomationContext());
+    await runAutomationTriggers(event, newAutomationContext(systemActorEmail));
   } catch (err) {
     logger.warn("automation_run_failed", { triggerType: event.type, ...describeError(err) });
   }
@@ -245,7 +265,7 @@ async function executeRule(
 ): Promise<number> {
   let outcome: ActionOutcome | null;
   try {
-    outcome = await applyAction(rule, event.cardId);
+    outcome = await applyAction(rule, event.cardId, context);
   } catch (err) {
     logger.warn("automation_action_failed", { ruleId: rule.id, ...describeError(err) });
     return 0;
@@ -275,6 +295,7 @@ async function executeRule(
     await runAutomationTriggers(outcome.followUp, {
       depth: context.depth + 1,
       visited: nextVisited,
+      systemActorEmail: context.systemActorEmail,
     });
   }
   return 1;
@@ -297,6 +318,7 @@ export function daysUntil(dueDate: Date, now: Date): number {
 export async function sweepDueDateAutomations(
   boardId: string,
   now: Date = new Date(),
+  systemActorEmail?: string,
 ): Promise<{ evaluated: number; executed: number }> {
   const rules = await prisma.automationRule.findMany({
     where: {
@@ -326,13 +348,13 @@ export async function sweepDueDateAutomations(
       if (hasOverdue) {
         executed += await runAutomationTriggers(
           { type: "DUE_DATE_OVERDUE", boardId, cardId: card.id, actorId: null },
-          newAutomationContext(),
+          newAutomationContext(systemActorEmail),
         );
       }
     } else if (approachingWindows.some((window) => days <= window)) {
       executed += await runAutomationTriggers(
         { type: "DUE_DATE_APPROACHING", boardId, cardId: card.id, actorId: null },
-        newAutomationContext(),
+        newAutomationContext(systemActorEmail),
       );
     }
   }

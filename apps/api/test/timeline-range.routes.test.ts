@@ -232,7 +232,7 @@ describe("timeline range updates", () => {
 
     const audit = await prisma.auditLog.findFirstOrThrow({ where: { action: "CARD_UPDATE" } });
     const metadata = audit.metadataJson as Record<string, unknown>;
-    expect(Object.keys(metadata).sort()).toEqual(["archived", "boardId", "listId"]);
+    expect(Object.keys(metadata).sort()).toEqual(["archived", "boardId", "history", "listId"]);
     const serialized = JSON.stringify(metadata);
     expect(serialized).not.toContain("Span");
     expect(serialized).not.toContain(dayIso(0));

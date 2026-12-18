@@ -23,6 +23,7 @@ import { notifyMentionsInText, notifyNewMentions } from "../notifications";
 import { sendError, sendValidationError } from "../http";
 import { emitToBoard } from "../realtime";
 import { requireAuth } from "../auth/middleware";
+import { buildChangeSnapshot } from "../history";
 
 /** Comments on a card: GET/POST /api/cards/:cardId/comments. */
 export function createCardCommentsRouter(config: AppConfig): Router {
@@ -174,13 +175,19 @@ export function createCommentsRouter(config: AppConfig): Router {
       include: commentInclude,
     });
 
+    // Zero-PHI edit history: digests/lengths only (no comment text).
+    const history = buildChangeSnapshot(
+      { body: access.comment.body },
+      { body: parsed.data.body },
+    );
+
     await writeAudit({
       actorId: userId,
       action: AUDIT_ACTIONS.COMMENT_UPDATE,
       entityType: "Comment",
       entityId: commentId,
       ipAddress: req.ip ?? null,
-      metadataJson: { boardId: access.board.id, cardId: access.comment.cardId },
+      metadataJson: { boardId: access.board.id, cardId: access.comment.cardId, history },
     });
 
     const dto = toCommentDto(updated);

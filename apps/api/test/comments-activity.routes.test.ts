@@ -447,11 +447,17 @@ describe("realtime comment broadcasts", () => {
       where: { action: { in: ["COMMENT_UPDATE", "COMMENT_DELETE"] } },
     });
     expect(audits).toHaveLength(2);
-    for (const audit of audits) {
-      expect(Object.keys(audit.metadataJson as Record<string, unknown>).sort()).toEqual([
-        "boardId",
-        "cardId",
-      ]);
-    }
+    const updateAudit = audits.find((row) => row.action === "COMMENT_UPDATE")!;
+    const deleteAudit = audits.find((row) => row.action === "COMMENT_DELETE")!;
+    // Update carries ids plus a zero-PHI edit digest map; delete carries ids only.
+    expect(Object.keys(updateAudit.metadataJson as Record<string, unknown>).sort()).toEqual([
+      "boardId",
+      "cardId",
+      "history",
+    ]);
+    expect(Object.keys(deleteAudit.metadataJson as Record<string, unknown>).sort()).toEqual([
+      "boardId",
+      "cardId",
+    ]);
   });
 });

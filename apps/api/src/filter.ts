@@ -65,7 +65,10 @@ export function matchesFilter(
 ): boolean {
   if (!filter.includeArchived && card.archivedAt !== null) return false;
 
-  // `completed` = archived (done/closed) cards, regardless of due date.
+  // `completed` = archived (done/closed) cards, regardless of due date. NOTE:
+  // this is a deliberate deferral - a dedicated `Card.dueComplete` column would
+  // let us split "done" from "archived", but that migration is out of scope for
+  // this pass (no schema changes), so `completed` == archived for now.
   if (filter.dueFilter === "completed") return card.archivedAt !== null;
 
   if (filter.q !== null) {

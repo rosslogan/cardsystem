@@ -122,6 +122,12 @@ export default function FilterBar({
         </span>
       </div>
 
+      {/* Deferral note: `completed` maps to archived cards until a dedicated
+          Card.dueComplete field lands (tracked as a future migration). */}
+      <p className="mt-1 text-[11px] text-slate-400">
+        “Completed” currently matches archived cards; a dedicated due-complete field is deferred.
+      </p>
+
       {labels.length > 0 ? (
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
           <span className="text-xs font-medium text-slate-400">Labels</span>

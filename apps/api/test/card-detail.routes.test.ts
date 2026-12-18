@@ -122,11 +122,13 @@ describe("PATCH /api/cards/:cardId detail editing", () => {
 
     const audits = await prisma.auditLog.findMany({ where: { action: "CARD_UPDATE" } });
     expect(audits).toHaveLength(2);
-    // Structural metadata only - no titles, descriptions or dates.
+    // Structural metadata only - no titles, descriptions or dates. The edit
+    // snapshot adds a zero-PHI `history` digest map.
     expect(audits[0].metadataJson).toEqual({
       boardId: fx.boardId,
       listId: fx.listId,
       archived: false,
+      history: expect.any(Object),
     });
   });
 

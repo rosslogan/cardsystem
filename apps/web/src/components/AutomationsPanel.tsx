@@ -393,6 +393,10 @@ export default function AutomationsPanel({
           <button type="submit" data-testid="automation-create" className={buttonClass} disabled={!canSubmit}>
             Add rule
           </button>
+          <p className="text-[11px] text-slate-400">
+            System comments are attributed to the configured automation actor when one exists,
+            otherwise to the rule creator.
+          </p>
         </form>
       ) : (
         <p className="border-t border-slate-100 pt-3 text-xs text-slate-400">

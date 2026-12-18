@@ -32,6 +32,7 @@ import { requireAuth } from "../auth/middleware";
 import { removeStoredObjects, type StorageProvider } from "../storage";
 import { createBoardAutomationsRouter } from "./automations";
 import { createBoardExportRouter } from "./export";
+import { buildChangeSnapshot } from "../history";
 import { RankPositionError, withRankLock } from "../locks";
 
 export function createBoardsRouter(config: AppConfig, storage: StorageProvider): Router {
@@ -161,6 +162,8 @@ export function createBoardsRouter(config: AppConfig, storage: StorageProvider):
       })),
       labels: boardLabels.map(toLabelDto),
       summary: { matchedCards, totalCards, active: filter.active },
+      callerWorkspaceRole: (access.workspaceMembership?.role ??
+        null) as BoardDetailResponse["callerWorkspaceRole"],
     };
     res.status(200).json(body);
   });
@@ -362,7 +365,7 @@ export function createBoardsRouter(config: AppConfig, storage: StorageProvider):
       entityType: "Board",
       entityId: boardId,
       ipAddress: req.ip ?? null,
-      metadataJson: null,
+      metadataJson: { history: buildChangeSnapshot({ name: access.board.name }, { name: updated.name }) },
     });
 
     emitToBoard(boardId, SOCKET_EVENTS.boardUpdated, {
@@ -426,7 +429,13 @@ export function createBoardsRouter(config: AppConfig, storage: StorageProvider):
       entityType: "Board",
       entityId: boardId,
       ipAddress: req.ip ?? null,
-      metadataJson: { theme: parsed.data.theme },
+      metadataJson: {
+        theme: parsed.data.theme,
+        history: buildChangeSnapshot(
+          { theme: access.board.theme, customAccentHex: access.board.customAccentHex },
+          { theme: updated.theme, customAccentHex: updated.customAccentHex },
+        ),
+      },
     });
 
     emitToBoard(boardId, SOCKET_EVENTS.boardUpdated, {

@@ -26,6 +26,7 @@ import { requireAuth } from "../auth/middleware";
 import { emitToBoard } from "../realtime";
 import { recordActivity } from "../activity";
 import { notifyMentionsInText } from "../notifications";
+import { buildChangeSnapshot } from "../history";
 import { removeStoredObjects, type StorageProvider } from "../storage";
 import { RankPositionError, withRankLock } from "../locks";
 
@@ -67,13 +68,18 @@ export function createListsRouter(config: AppConfig, storage: StorageProvider): 
     const updated = await prisma.list.update({ where: { id: listId }, data });
     const wasArchivedByThisCall = parsed.data.archived === true && access.list.archivedAt === null;
 
+    const history = buildChangeSnapshot(
+      { name: access.list.name, archivedAt: access.list.archivedAt },
+      { name: updated.name, archivedAt: updated.archivedAt },
+    );
+
     await writeAudit({
       actorId: userId,
       action: wasArchivedByThisCall ? AUDIT_ACTIONS.LIST_ARCHIVE : AUDIT_ACTIONS.LIST_UPDATE,
       entityType: "List",
       entityId: listId,
       ipAddress: req.ip ?? null,
-      metadataJson: { boardId: access.board.id, archived: updated.archivedAt !== null },
+      metadataJson: { boardId: access.board.id, archived: updated.archivedAt !== null, history },
     });
 
     // Broadcast only after the update has committed.

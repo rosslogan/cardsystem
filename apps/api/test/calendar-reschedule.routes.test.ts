@@ -135,6 +135,7 @@ describe("calendar rescheduling", () => {
     expect(Object.keys(audit.metadataJson as Record<string, unknown>).sort()).toEqual([
       "archived",
       "boardId",
+      "history",
       "listId",
     ]);
     expect(JSON.stringify(audit.metadataJson)).not.toContain("Schedulable");
