@@ -74,7 +74,7 @@ function makeSsoApp(
 
 beforeEach(async () => {
   await resetDatabase();
-  resetSsoFlows();
+  await resetSsoFlows();
 });
 
 afterAll(async () => {
@@ -88,17 +88,17 @@ describe("PKCE and flow state", () => {
     expect(challenge).toBe(createHash("sha256").update(verifier).digest("base64url"));
   });
 
-  it("consumes a flow exactly once and honours the TTL", () => {
-    const flow = startSsoFlow(600);
-    const consumed = consumeSsoFlow(flow.state);
+  it("consumes a flow exactly once and honours the TTL", async () => {
+    const flow = await startSsoFlow(600);
+    const consumed = await consumeSsoFlow(flow.state);
     expect(consumed?.verifier).toBeTruthy();
     expect(consumed?.nonce).toBe(flow.nonce);
     // Replay of the same state fails.
-    expect(consumeSsoFlow(flow.state)).toBeNull();
+    expect(await consumeSsoFlow(flow.state)).toBeNull();
 
     // An expired flow is not usable either.
-    const expired = startSsoFlow(-1);
-    expect(consumeSsoFlow(expired.state)).toBeNull();
+    const expired = await startSsoFlow(-1);
+    expect(await consumeSsoFlow(expired.state)).toBeNull();
   });
 });
 

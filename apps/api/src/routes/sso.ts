@@ -127,12 +127,12 @@ export function createSsoRouter(
   router.get(
     "/entra/start",
     authRateLimiter(config, "auth:sso:start", { max: config.SSO_RATE_LIMIT_MAX }),
-    (_req: Request, res: Response) => {
+    async (_req: Request, res: Response) => {
       if (!config.entra || !boundary) {
         sendError(res, 404, "sso_not_configured");
         return;
       }
-      const flow = flows.start(config.SSO_FLOW_TTL_SECONDS);
+      const flow = await flows.start(config.SSO_FLOW_TTL_SECONDS);
       const authorizeUrl = boundary.buildAuthorizeUrl({
         state: flow.state,
         nonce: flow.nonce,
@@ -158,7 +158,7 @@ export function createSsoRouter(
       return;
     }
 
-    const flow = flows.consume(state);
+    const flow = await flows.consume(state);
     if (!flow) {
       await auditFailure(req, "invalid_state");
       fail(res, "invalid_state");

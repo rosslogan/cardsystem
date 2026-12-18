@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import type { AppConfig } from "./config";
+import { prisma } from "./db";
 
 /**
  * Microsoft Entra ID (OIDC) support.
@@ -53,10 +54,10 @@ export interface SsoFlowStart {
 
 /** Pluggable storage for pending SSO authorization flows. */
 export interface SsoFlowStore {
-  start(ttlSeconds: number): SsoFlowStart;
+  start(ttlSeconds: number): Promise<SsoFlowStart>;
   /** Consume a flow: returns the record once, then it is gone (replay-safe). */
-  consume(state: string): Omit<FlowRecord, "expiresAt"> | null;
-  reset(): void;
+  consume(state: string): Promise<Omit<FlowRecord, "expiresAt"> | null>;
+  reset(): Promise<void>;
 }
 
 /**
@@ -69,7 +70,7 @@ export interface SsoFlowStore {
 export class InMemorySsoFlowStore implements SsoFlowStore {
   private readonly flows = new Map<string, FlowRecord>();
 
-  start(ttlSeconds: number): SsoFlowStart {
+  async start(ttlSeconds: number): Promise<SsoFlowStart> {
     const now = Date.now();
     for (const [key, record] of [...this.flows]) {
       if (record.expiresAt <= now) this.flows.delete(key);
@@ -82,7 +83,7 @@ export class InMemorySsoFlowStore implements SsoFlowStore {
     return { state, nonce, codeChallenge: challenge };
   }
 
-  consume(state: string): Omit<FlowRecord, "expiresAt"> | null {
+  async consume(state: string): Promise<Omit<FlowRecord, "expiresAt"> | null> {
     const record = this.flows.get(state);
     if (!record) return null;
     this.flows.delete(state);
@@ -90,44 +91,82 @@ export class InMemorySsoFlowStore implements SsoFlowStore {
     return { state: record.state, nonce: record.nonce, verifier: record.verifier };
   }
 
-  reset(): void {
+  async reset(): Promise<void> {
     this.flows.clear();
   }
 }
 
-let singletonStore: SsoFlowStore | null = null;
+/**
+ * Postgres-backed store (the default).
+ *
+ * Pending flows live in `SsoFlowState`, so the authorization callback can be
+ * handled by any replica and survives API restarts. Consume is an atomic
+ * conditional delete, which makes a flow single-use (replay-safe) even under
+ * concurrent callbacks; expired rows are pruned on every start/reset.
+ */
+export class PrismaSsoFlowStore implements SsoFlowStore {
+  async start(ttlSeconds: number): Promise<SsoFlowStart> {
+    await prisma.ssoFlowState.deleteMany({ where: { expiresAt: { lte: new Date() } } });
+    const { verifier, challenge } = createPkcePair();
+    const state = randomBytes(24).toString("base64url");
+    const nonce = randomBytes(16).toString("base64url");
+    await prisma.ssoFlowState.create({
+      data: {
+        state,
+        nonce,
+        codeVerifier: verifier,
+        expiresAt: new Date(Date.now() + ttlSeconds * 1000),
+      },
+    });
+    return { state, nonce, codeChallenge: challenge };
+  }
 
-/** The process-wide default store (also used by the module-level helpers). */
+  async consume(state: string): Promise<Omit<FlowRecord, "expiresAt"> | null> {
+    // Atomic single-use: `delete` returns the row exactly once (or throws when
+    // absent), so a replayed or already-consumed state yields null.
+    const row = await prisma.ssoFlowState.delete({ where: { state } }).catch(() => null);
+    if (!row) return null;
+    if (row.expiresAt.getTime() <= Date.now()) return null;
+    return { state: row.state, nonce: row.nonce, verifier: row.codeVerifier };
+  }
+
+  async reset(): Promise<void> {
+    await prisma.ssoFlowState.deleteMany({});
+  }
+}
+
+let singletonStore: SsoFlowStore | null = null;
+let memoryStore: InMemorySsoFlowStore | null = null;
+
+/** The process-wide default store (Postgres-backed). */
 export function defaultSsoFlowStore(): SsoFlowStore {
-  if (!singletonStore) singletonStore = new InMemorySsoFlowStore();
+  if (!singletonStore) singletonStore = new PrismaSsoFlowStore();
   return singletonStore;
 }
 
 /**
- * Select the flow store for the configured backend. `memory` is the only
- * implemented backend; a shared store would be returned here for multi-node
- * deployments, and an unknown value fails fast instead of silently degrading.
+ * Select the flow store for the configured backend. `postgres` is the default
+ * (survives restarts / multi-replica); `memory` is single-node only.
  */
 export function createSsoFlowStore(config: AppConfig): SsoFlowStore {
-  if (config.SSO_FLOW_STORE !== "memory") {
-    throw new Error(
-      `SSO_FLOW_STORE=${config.SSO_FLOW_STORE} is not implemented; add a shared store in oidc.ts`,
-    );
+  if (config.SSO_FLOW_STORE === "memory") {
+    if (!memoryStore) memoryStore = new InMemorySsoFlowStore();
+    return memoryStore;
   }
   return defaultSsoFlowStore();
 }
 
 /** Convenience wrappers over the default store (used by tests and routes). */
-export function startSsoFlow(ttlSeconds: number): SsoFlowStart {
+export async function startSsoFlow(ttlSeconds: number): Promise<SsoFlowStart> {
   return defaultSsoFlowStore().start(ttlSeconds);
 }
 
-export function consumeSsoFlow(state: string): Omit<FlowRecord, "expiresAt"> | null {
+export async function consumeSsoFlow(state: string): Promise<Omit<FlowRecord, "expiresAt"> | null> {
   return defaultSsoFlowStore().consume(state);
 }
 
-export function resetSsoFlows(): void {
-  defaultSsoFlowStore().reset();
+export async function resetSsoFlows(): Promise<void> {
+  await defaultSsoFlowStore().reset();
 }
 
 /** Production boundary: real Entra endpoints, verified with the tenant JWKS. */

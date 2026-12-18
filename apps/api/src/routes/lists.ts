@@ -27,6 +27,7 @@ import { emitToBoard } from "../realtime";
 import { recordActivity } from "../activity";
 import { notifyMentionsInText } from "../notifications";
 import { removeStoredObjects, type StorageProvider } from "../storage";
+import { RankPositionError, withRankLock } from "../locks";
 
 export function createListsRouter(config: AppConfig, storage: StorageProvider): Router {
   const router = Router();
@@ -255,27 +256,38 @@ export function createListsRouter(config: AppConfig, storage: StorageProvider): 
       return;
     }
 
-    const siblings = sortByRank(await prisma.card.findMany({ where: { listId, archivedAt: null } }));
-    const neighbours = resolveInsertNeighbours(
-      siblings.map((c) => ({ id: c.id, rank: c.rank })),
-      parsed.data.afterCardId,
-    );
-    if (!neighbours.ok) {
-      sendError(res, 400, "invalid_position");
-      return;
+    let card;
+    try {
+      card = await prisma.$transaction(async (tx) =>
+        withRankLock(tx, `list:${listId}`, async () => {
+          const siblings = sortByRank(
+            await tx.card.findMany({ where: { listId, archivedAt: null } }),
+          );
+          const neighbours = resolveInsertNeighbours(
+            siblings.map((c) => ({ id: c.id, rank: c.rank })),
+            parsed.data.afterCardId,
+          );
+          if (!neighbours.ok) throw new RankPositionError();
+          return tx.card.create({
+            data: {
+              listId,
+              title: parsed.data.title,
+              description: parsed.data.description ?? null,
+              startDate: parsed.data.startDate ? new Date(parsed.data.startDate) : null,
+              dueDate: parsed.data.dueDate ? new Date(parsed.data.dueDate) : null,
+              rank: rankBetween(neighbours.prevRank, neighbours.nextRank),
+            },
+            include: cardInclude,
+          });
+        }),
+      );
+    } catch (err) {
+      if (err instanceof RankPositionError) {
+        sendError(res, 400, "invalid_position");
+        return;
+      }
+      throw err;
     }
-
-    const card = await prisma.card.create({
-      data: {
-        listId,
-        title: parsed.data.title,
-        description: parsed.data.description ?? null,
-        startDate: parsed.data.startDate ? new Date(parsed.data.startDate) : null,
-        dueDate: parsed.data.dueDate ? new Date(parsed.data.dueDate) : null,
-        rank: rankBetween(neighbours.prevRank, neighbours.nextRank),
-      },
-      include: cardInclude,
-    });
 
     await writeAudit({
       actorId: userId,

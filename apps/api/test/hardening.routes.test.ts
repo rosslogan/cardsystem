@@ -7,7 +7,7 @@ import { resetDatabase } from "./helpers/db";
 import { createActor } from "./helpers/seed";
 import { parseTrustProxy } from "../src/config";
 import { rateLimitBucketCount, resetRateLimits } from "../src/rateLimit";
-import { createSsoFlowStore, defaultSsoFlowStore, type SsoFlowStore } from "../src/oidc";
+import { createSsoFlowStore, defaultSsoFlowStore, InMemorySsoFlowStore, PrismaSsoFlowStore, type SsoFlowStore } from "../src/oidc";
 import { SESSION_COOKIE_NAME } from "../src/auth/cookies";
 
 const ENTRA_ENV = {
@@ -192,12 +192,12 @@ describe("pluggable SSO flow store", () => {
   it("uses an injected store", async () => {
     const calls: string[] = [];
     const injected: SsoFlowStore = {
-      start: () => {
+      start: async () => {
         calls.push("start");
         return { state: "injected-state", nonce: "injected-nonce", codeChallenge: "challenge" };
       },
-      consume: () => null,
-      reset: () => undefined,
+      consume: async () => null,
+      reset: async () => undefined,
     };
 
     const app = createApp(makeConfig(ENTRA_ENV), { oidc: fakeBoundary, ssoFlowStore: injected });
@@ -206,12 +206,19 @@ describe("pluggable SSO flow store", () => {
     expect(res.headers.location).toContain("state=injected-state");
   });
 
-  it("exposes the default in-memory store for the memory backend", () => {
+  it("returns a dedicated in-memory store for the memory backend", async () => {
     const store = createSsoFlowStore(makeConfig({ SSO_FLOW_STORE: "memory" }));
-    expect(store).toBe(defaultSsoFlowStore());
-    const flow = store.start(60);
-    expect(store.consume(flow.state)).not.toBeNull();
-    expect(store.consume(flow.state)).toBeNull();
+    // Single-node memory backend is distinct from the (Postgres) default.
+    expect(store).toBeInstanceOf(InMemorySsoFlowStore);
+    expect(store).not.toBe(defaultSsoFlowStore());
+    expect(createSsoFlowStore(makeConfig({ SSO_FLOW_STORE: "memory" }))).toBe(store);
+    const flow = await store.start(60);
+    expect(await store.consume(flow.state)).not.toBeNull();
+    expect(await store.consume(flow.state)).toBeNull();
+  });
+
+  it("defaults to the Postgres-backed store", () => {
+    expect(defaultSsoFlowStore()).toBeInstanceOf(PrismaSsoFlowStore);
   });
 
   it("keeps session cookies working after a local login", async () => {

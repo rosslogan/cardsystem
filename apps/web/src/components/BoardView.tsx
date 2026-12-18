@@ -649,6 +649,22 @@ export default function BoardView({
           >
             Automations
           </button>
+          <a
+            data-testid="board-export-json"
+            href={`/api/boards/${boardId}/export?format=json`}
+            download
+            className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-50"
+          >
+            Export JSON
+          </a>
+          <a
+            data-testid="board-export-csv"
+            href={`/api/boards/${boardId}/export?format=csv`}
+            download
+            className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-50"
+          >
+            Export CSV
+          </a>
           <div className="flex items-center gap-1.5 rounded-lg border border-slate-300 px-2 py-1 text-xs text-slate-600">
             <label htmlFor="board-theme-select" className="font-medium">
               Theme

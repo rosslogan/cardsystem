@@ -75,7 +75,7 @@ const EnvSchema = z.object({
   /** Lifetime of a pending SSO authorization flow. */
   SSO_FLOW_TTL_SECONDS: z.coerce.number().int().positive().default(600),
   /** SSO flow store backend. `memory` is single-node only. */
-  SSO_FLOW_STORE: z.enum(["memory"]).default("memory"),
+  SSO_FLOW_STORE: z.enum(["memory", "postgres"]).default("postgres"),
   // --- Edge hardening ----------------------------------------------------
   /** Express `trust proxy` value: "loopback" (default), "false", a hop count,
    *  or a comma-separated list of trusted proxy addresses/CIDRs. */

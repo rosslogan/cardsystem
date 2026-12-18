@@ -26,6 +26,7 @@ import { removeStoredObjects, type StorageProvider } from "../storage";
 import { recordActivity } from "../activity";
 import { notifyNewMentions } from "../notifications";
 import { safeRunAutomationTriggers } from "../automations";
+import { RankPositionError, withRankLock } from "../locks";
 
 export function createCardsRouter(config: AppConfig, storage: StorageProvider): Router {
   const router = Router();
@@ -233,29 +234,38 @@ export function createCardsRouter(config: AppConfig, storage: StorageProvider): 
       return;
     }
 
-    const siblings = sortByRank(
-      await prisma.card.findMany({
-        where: { listId: targetListId, archivedAt: null, id: { not: cardId } },
-      }),
-    );
-    const neighbours = resolveMoveNeighbours(
-      siblings.map((c) => ({ id: c.id, rank: c.rank })),
-      parsed.data.beforeCardId,
-      parsed.data.afterCardId,
-    );
-    if (!neighbours.ok) {
-      sendError(res, 400, "invalid_position");
-      return;
+    let updated;
+    try {
+      updated = await prisma.$transaction(async (tx) =>
+        withRankLock(tx, `list:${targetListId}`, async () => {
+          const siblings = sortByRank(
+            await tx.card.findMany({
+              where: { listId: targetListId, archivedAt: null, id: { not: cardId } },
+            }),
+          );
+          const neighbours = resolveMoveNeighbours(
+            siblings.map((c) => ({ id: c.id, rank: c.rank })),
+            parsed.data.beforeCardId,
+            parsed.data.afterCardId,
+          );
+          if (!neighbours.ok) throw new RankPositionError();
+          return tx.card.update({
+            where: { id: cardId },
+            data: {
+              listId: targetListId,
+              rank: rankBetween(neighbours.prevRank, neighbours.nextRank),
+            },
+            include: cardInclude,
+          });
+        }),
+      );
+    } catch (err) {
+      if (err instanceof RankPositionError) {
+        sendError(res, 400, "invalid_position");
+        return;
+      }
+      throw err;
     }
-
-    const updated = await prisma.card.update({
-      where: { id: cardId },
-      data: {
-        listId: targetListId,
-        rank: rankBetween(neighbours.prevRank, neighbours.nextRank),
-      },
-      include: cardInclude,
-    });
 
     await writeAudit({
       actorId: userId,

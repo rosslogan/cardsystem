@@ -31,6 +31,8 @@ import { recordActivity } from "../activity";
 import { requireAuth } from "../auth/middleware";
 import { removeStoredObjects, type StorageProvider } from "../storage";
 import { createBoardAutomationsRouter } from "./automations";
+import { createBoardExportRouter } from "./export";
+import { RankPositionError, withRankLock } from "../locks";
 
 export function createBoardsRouter(config: AppConfig, storage: StorageProvider): Router {
   const router = Router();
@@ -41,6 +43,7 @@ export function createBoardsRouter(config: AppConfig, storage: StorageProvider):
   router.use("/:boardId/activity", createBoardActivityRouter(config));
   router.use("/:boardId/mentions", createBoardMentionsRouter(config));
   router.use("/:boardId/automations", createBoardAutomationsRouter(config));
+  router.use("/:boardId/export", createBoardExportRouter(config));
 
   // Create a board inside an accessible workspace. The creator becomes board ADMIN.
   // Boards start empty (no starter lists) so the MVP stays deterministic.
@@ -265,25 +268,34 @@ export function createBoardsRouter(config: AppConfig, storage: StorageProvider):
       return;
     }
 
-    const siblings = sortByRank(
-      await prisma.list.findMany({ where: { boardId, archivedAt: null } }),
-    );
-    const neighbours = resolveInsertNeighbours(
-      siblings.map((l) => ({ id: l.id, rank: l.rank })),
-      parsed.data.afterListId,
-    );
-    if (!neighbours.ok) {
-      sendError(res, 400, "invalid_position");
-      return;
+    let list;
+    try {
+      list = await prisma.$transaction(async (tx) =>
+        withRankLock(tx, `board:${boardId}`, async () => {
+          const siblings = sortByRank(
+            await tx.list.findMany({ where: { boardId, archivedAt: null } }),
+          );
+          const neighbours = resolveInsertNeighbours(
+            siblings.map((l) => ({ id: l.id, rank: l.rank })),
+            parsed.data.afterListId,
+          );
+          if (!neighbours.ok) throw new RankPositionError();
+          return tx.list.create({
+            data: {
+              boardId,
+              name: parsed.data.name,
+              rank: rankBetween(neighbours.prevRank, neighbours.nextRank),
+            },
+          });
+        }),
+      );
+    } catch (err) {
+      if (err instanceof RankPositionError) {
+        sendError(res, 400, "invalid_position");
+        return;
+      }
+      throw err;
     }
-
-    const list = await prisma.list.create({
-      data: {
-        boardId,
-        name: parsed.data.name,
-        rank: rankBetween(neighbours.prevRank, neighbours.nextRank),
-      },
-    });
 
     await writeAudit({
       actorId: userId,

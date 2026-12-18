@@ -371,3 +371,17 @@ model AutomationRule {
 
   @@index([boardId, enabled])
 }
+
+/// Pending OIDC authorization flow (PKCE + nonce). Postgres-backed so SSO
+/// logins survive API restarts and work across replicas. Rows are single-use
+/// (deleted on consume) and expired rows are pruned on read/write.
+model SsoFlowState {
+  state        String   @id
+  nonce        String
+  codeVerifier String
+  redirectTo   String?
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
+
+  @@index([expiresAt])
+}
