@@ -25,6 +25,7 @@ import {
   LogoutResponseSchema,
   MeResponseSchema,
   OkResponseSchema,
+  UserPreferencesResponseSchema,
   WorkspaceDetailResponseSchema,
   WorkspaceListResponseSchema,
   WorkspaceMemberResponseSchema,
@@ -35,6 +36,7 @@ import {
   type BoardListResponse,
   type BoardMemberResponse,
   type BoardResponse,
+  type BoardThemeId,
   type BoardFilterSummary,
   type CardDto,
   type CardResponse,
@@ -58,6 +60,7 @@ import {
   type ListResponse,
   type MeResponse,
   type OkResponse,
+  type UserPreferencesResponse,
   type WorkspaceDetailResponse,
   type WorkspaceListResponse,
   type WorkspaceMemberResponse,
@@ -233,6 +236,36 @@ export function updateBoard(boardId: string, name: string): Promise<BoardRespons
   return requestJson(`/api/boards/${boardId}`, BoardResponseSchema, {
     method: "PATCH",
     body: { name },
+  });
+}
+
+/** Board appearance: a preset theme id plus an optional custom accent. */
+export function updateBoardTheme(
+  boardId: string,
+  input: { theme: BoardThemeId; customAccentHex?: string | null },
+): Promise<BoardResponse> {
+  return requestJson(`/api/boards/${boardId}/theme`, BoardResponseSchema, {
+    method: "PATCH",
+    body: input,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Per-user preferences (Track 1)
+// ---------------------------------------------------------------------------
+
+export function getMyPreferences(): Promise<UserPreferencesResponse> {
+  return requestJson("/api/me/preferences", UserPreferencesResponseSchema);
+}
+
+export function updateMyPreferences(input: {
+  colorblindPatternMode?: boolean;
+  densityMode?: "compact" | "comfortable";
+  uiOverrides?: Record<string, string | number | boolean> | null;
+}): Promise<UserPreferencesResponse> {
+  return requestJson("/api/me/preferences", UserPreferencesResponseSchema, {
+    method: "PATCH",
+    body: input,
   });
 }
 

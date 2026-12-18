@@ -116,8 +116,10 @@ export default function FilterBar({
               >
                 <span
                   aria-hidden="true"
-                  className={`h-2.5 w-2.5 ${
-                    colorblind ? `rounded-sm ${labelPatternClass(label.color)}` : "rounded-full"
+                  className={`${
+                    colorblind
+                      ? `h-3 w-3 rounded-sm ring-1 ring-slate-900/30 ${labelPatternClass(label.color)}`
+                      : "h-2.5 w-2.5 rounded-full"
                   } ${labelColorClass(label.color)}`}
                 />
                 {label.name}

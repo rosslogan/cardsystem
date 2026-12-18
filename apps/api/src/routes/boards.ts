@@ -5,6 +5,7 @@ import {
   CreateListSchema,
   SOCKET_EVENTS,
   UpdateBoardSchema,
+  UpdateBoardThemeSchema,
   type BoardDetailResponse,
   type BoardMemberResponse,
   type BoardResponse,
@@ -281,6 +282,60 @@ export function createBoardsRouter(config: AppConfig): Router {
     if (activity) {
       emitToBoard(boardId, SOCKET_EVENTS.activityCreated, { boardId, activity });
     }
+
+    const body: BoardResponse = {
+      board: toBoardDto(updated, access.effectiveBoardRole),
+    };
+    res.status(200).json(body);
+  });
+
+  // Update a board's visual theme (board ADMIN, or workspace OWNER/ADMIN).
+  router.patch("/:boardId/theme", async (req: Request, res: Response) => {
+    const parsed = UpdateBoardThemeSchema.safeParse(req.body);
+    if (!parsed.success) {
+      sendValidationError(res, parsed.error.issues);
+      return;
+    }
+
+    const userId = req.user!.id;
+    const boardId = req.params.boardId;
+    const access = await getBoardAccess(userId, boardId);
+
+    if (access.status === "not_found") {
+      sendError(res, 404, "board_not_found");
+      return;
+    }
+    if (
+      access.status === "forbidden" ||
+      !canManageBoard(access.effectiveBoardRole, access.workspaceMembership?.role)
+    ) {
+      await auditAuthzDenied(req, "board.theme.update", "Board", boardId);
+      sendError(res, 403, "forbidden");
+      return;
+    }
+
+    const updated = await prisma.board.update({
+      where: { id: boardId },
+      data: {
+        theme: parsed.data.theme,
+        ...(parsed.data.customAccentHex !== undefined
+          ? { customAccentHex: parsed.data.customAccentHex }
+          : {}),
+      },
+    });
+
+    await writeAudit({
+      actorId: userId,
+      action: AUDIT_ACTIONS.BOARD_THEME_UPDATE,
+      entityType: "Board",
+      entityId: boardId,
+      ipAddress: req.ip ?? null,
+      metadataJson: { theme: parsed.data.theme },
+    });
+
+    emitToBoard(boardId, SOCKET_EVENTS.boardUpdated, {
+      board: toBoardDto(updated, access.effectiveBoardRole),
+    });
 
     const body: BoardResponse = {
       board: toBoardDto(updated, access.effectiveBoardRole),

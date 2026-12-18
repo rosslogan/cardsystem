@@ -13,6 +13,7 @@ import type {
   List,
   Notification,
   User,
+  UserPreference,
   Workspace,
   WorkspaceMember,
 } from "@prisma/client";
@@ -30,6 +31,7 @@ import type {
   LabelDto,
   ListDto,
   NotificationDto,
+  UserPreferenceDto,
   Workspace as WorkspaceDto,
   WorkspaceMember as WorkspaceMemberDto,
 } from "@cardsystem/shared";
@@ -66,8 +68,25 @@ export function toBoardDto(board: Board, role: string | null): BoardDto {
     workspaceId: board.workspaceId,
     name: board.name,
     role: role as BoardDto["role"],
+    theme: board.theme as BoardDto["theme"],
+    customAccentHex: board.customAccentHex,
     createdAt: board.createdAt.toISOString(),
     updatedAt: board.updatedAt.toISOString(),
+  };
+}
+
+/** User preference row -> API DTO (opaque JSON overrides pass through). */
+export function toUserPreferenceDto(pref: UserPreference): UserPreferenceDto {
+  const overrides =
+    pref.uiOverridesJson &&
+    typeof pref.uiOverridesJson === "object" &&
+    !Array.isArray(pref.uiOverridesJson)
+      ? (pref.uiOverridesJson as Record<string, string | number | boolean>)
+      : null;
+  return {
+    colorblindPatternMode: pref.colorblindPatternMode,
+    densityMode: pref.densityMode as UserPreferenceDto["densityMode"],
+    uiOverrides: overrides,
   };
 }
 

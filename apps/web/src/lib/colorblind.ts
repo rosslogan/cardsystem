@@ -1,31 +1,60 @@
 import { useSyncExternalStore } from "react";
+import type { DensityMode } from "@cardsystem/shared";
 
 /**
- * Persisted "colourblind pattern mode" preference.
+ * Persisted UI preferences: colourblind pattern mode + density mode.
  *
- * The toggle overlays distinct geometric patterns (and text labels) on label
- * swatches so label meaning never relies on hue alone. State is stored in
- * localStorage and shared across components with a tiny external store, so any
- * number of swatches re-render together without prop drilling.
+ * When the user is signed in, Postgres (via `GET`/`PATCH /api/me/preferences`)
+ * is the source of truth: `App` hydrates this store once auth loads and
+ * registers a sync callback so toggles are persisted server-side. localStorage
+ * stays a fast local cache and the fallback for signed-out / offline use.
  */
-const STORAGE_KEY = "cardsystem.colorblindPatternMode";
-const listeners = new Set<() => void>();
+const PATTERN_KEY = "cardsystem.colorblindPatternMode";
+const DENSITY_KEY = "cardsystem.densityMode";
 
-export function getColorblindMode(): boolean {
+export interface UiPreferenceSnapshot {
+  colorblindPatternMode: boolean;
+  densityMode: DensityMode;
+}
+
+type PreferenceSync = (patch: Partial<UiPreferenceSnapshot>) => void;
+
+const listeners = new Set<() => void>();
+let serverSync: PreferenceSync | null = null;
+
+function readLocal(): UiPreferenceSnapshot {
+  let colorblindPatternMode = false;
+  let densityMode: DensityMode = "compact";
   try {
-    return window.localStorage.getItem(STORAGE_KEY) === "true";
+    colorblindPatternMode = window.localStorage.getItem(PATTERN_KEY) === "true";
+    const stored = window.localStorage.getItem(DENSITY_KEY);
+    if (stored === "comfortable" || stored === "compact") densityMode = stored;
   } catch {
-    return false;
+    // Storage may be unavailable (private mode); fall back to defaults.
+  }
+  return { colorblindPatternMode, densityMode };
+}
+
+let snapshot: UiPreferenceSnapshot = readLocal();
+
+function persist(next: UiPreferenceSnapshot): void {
+  try {
+    window.localStorage.setItem(PATTERN_KEY, next.colorblindPatternMode ? "true" : "false");
+    window.localStorage.setItem(DENSITY_KEY, next.densityMode);
+  } catch {
+    // Ignore cache write failures; the toggle still works in-memory.
   }
 }
 
-export function setColorblindMode(enabled: boolean): void {
-  try {
-    window.localStorage.setItem(STORAGE_KEY, enabled ? "true" : "false");
-  } catch {
-    // Storage may be unavailable (private mode); the in-memory toggle still works.
-  }
+function emit(): void {
   for (const listener of listeners) listener();
+}
+
+function apply(patch: Partial<UiPreferenceSnapshot>, syncToServer: boolean): void {
+  snapshot = { ...snapshot, ...patch };
+  persist(snapshot);
+  emit();
+  if (syncToServer && serverSync) serverSync(patch);
 }
 
 function subscribe(listener: () => void): () => void {
@@ -33,7 +62,42 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-/** React hook: subscribe to the persisted colourblind pattern-mode setting. */
+export function getUiPreferences(): UiPreferenceSnapshot {
+  return snapshot;
+}
+
+export function getColorblindMode(): boolean {
+  return snapshot.colorblindPatternMode;
+}
+
+export function setColorblindMode(enabled: boolean): void {
+  apply({ colorblindPatternMode: enabled }, true);
+}
+
+export function setDensityMode(mode: DensityMode): void {
+  apply({ densityMode: mode }, true);
+}
+
+/** Hydrate from the server without echoing a PATCH back to it. */
+export function hydrateUiPreferences(patch: Partial<UiPreferenceSnapshot>): void {
+  apply(patch, false);
+}
+
+/** Register the signed-in persistence callback (null when signed out). */
+export function setPreferenceSync(sync: PreferenceSync | null): void {
+  serverSync = sync;
+}
+
+export function useUiPreferences(): UiPreferenceSnapshot {
+  return useSyncExternalStore(subscribe, getUiPreferences, () => snapshot);
+}
+
+/** Subscribe to just the colourblind pattern-mode setting. */
 export function useColorblindMode(): boolean {
-  return useSyncExternalStore(subscribe, getColorblindMode, () => false);
+  return useUiPreferences().colorblindPatternMode;
+}
+
+/** Subscribe to just the density mode. */
+export function useDensityMode(): DensityMode {
+  return useUiPreferences().densityMode;
 }

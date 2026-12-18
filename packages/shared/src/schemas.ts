@@ -142,6 +142,58 @@ export const IdSchema = z
   .regex(/^[A-Za-z0-9_-]+$/, "invalid identifier");
 export type Id = z.infer<typeof IdSchema>;
 
+/** A 6-digit hex colour, e.g. "#1d4ed8". */
+export const HexColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/, "must be a 6-digit hex colour");
+export type HexColor = z.infer<typeof HexColorSchema>;
+
+/** Curated high-contrast board theme presets (see apps/web `boardThemes.ts`). */
+export const BoardThemeIdSchema = z.enum([
+  "deep-ocean",
+  "slate-indigo",
+  "forest",
+  "plum",
+  "warm-charcoal",
+  "high-contrast-mono",
+  "teal-dusk",
+  "amber-slate",
+]);
+export type BoardThemeId = z.infer<typeof BoardThemeIdSchema>;
+
+/** UI density: `compact` (default) packs more on screen than `comfortable`. */
+export const DensityModeSchema = z.enum(["compact", "comfortable"]);
+export type DensityMode = z.infer<typeof DensityModeSchema>;
+
+/** Bounded personal UI overrides (small string/number/boolean flags). */
+export const UiOverridesSchema = z.record(
+  z.string().max(40),
+  z.union([z.string().max(80), z.number(), z.boolean()]),
+);
+export type UiOverrides = z.infer<typeof UiOverridesSchema>;
+
+/** Per-user UI preferences DTO (server-side source of truth when signed in). */
+export const UserPreferenceDtoSchema = z.object({
+  colorblindPatternMode: z.boolean(),
+  densityMode: DensityModeSchema,
+  uiOverrides: UiOverridesSchema.nullable(),
+});
+export type UserPreferenceDto = z.infer<typeof UserPreferenceDtoSchema>;
+
+export const UserPreferencesResponseSchema = z.object({ preferences: UserPreferenceDtoSchema });
+export type UserPreferencesResponse = z.infer<typeof UserPreferencesResponseSchema>;
+
+/** PATCH body: at least one preference, validated and bounded. */
+export const UpdateUserPreferencesSchema = z
+  .object({
+    colorblindPatternMode: z.boolean().optional(),
+    densityMode: DensityModeSchema.optional(),
+    uiOverrides: UiOverridesSchema.nullable().optional(),
+  })
+  .strict()
+  .refine((value) => Object.keys(value).length > 0, {
+    message: "at least one preference is required",
+  });
+export type UpdateUserPreferencesInput = z.infer<typeof UpdateUserPreferencesSchema>;
+
 /**
  * Workspace roles. The creator is OWNER; OWNER/ADMIN may manage members and
  * update the workspace; MEMBER may view and create boards.
@@ -203,6 +255,10 @@ export const BoardSchema = z.object({
   workspaceId: IdSchema,
   name: z.string(),
   role: BoardRoleSchema.nullable(),
+  /** Curated visual theme preset id. */
+  theme: BoardThemeIdSchema,
+  /** Optional bounded custom accent colour overriding the preset, or null. */
+  customAccentHex: HexColorSchema.nullable(),
   createdAt: TimestampSchema,
   updatedAt: TimestampSchema,
 });
@@ -226,6 +282,15 @@ export type CreateBoardInput = z.infer<typeof CreateBoardSchema>;
 
 export const UpdateBoardSchema = z.object({ name: EntityNameSchema });
 export type UpdateBoardInput = z.infer<typeof UpdateBoardSchema>;
+
+/** Board appearance update: a preset id plus an optional custom accent. */
+export const UpdateBoardThemeSchema = z
+  .object({
+    theme: BoardThemeIdSchema,
+    customAccentHex: HexColorSchema.nullable().optional(),
+  })
+  .strict();
+export type UpdateBoardThemeInput = z.infer<typeof UpdateBoardThemeSchema>;
 
 export const AddBoardMemberSchema = z
   .object({

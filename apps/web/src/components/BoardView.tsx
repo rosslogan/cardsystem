@@ -37,13 +37,20 @@ import {
   listBoardActivity,
   moveCard,
   moveList,
+  updateBoardTheme,
   updateCard,
   updateList,
 } from "../lib/api";
 import { describeApiError } from "../lib/errors";
 import { createBoardSocket } from "../lib/socket";
 import { labelColorClass, labelPatternClass } from "../lib/labelColors";
-import { setColorblindMode, useColorblindMode } from "../lib/colorblind";
+import { setColorblindMode, setDensityMode, useColorblindMode, useDensityMode } from "../lib/colorblind";
+import {
+  BOARD_THEMES,
+  DEFAULT_BOARD_THEME,
+  resolveBoardTheme,
+  type BoardTheme,
+} from "../lib/boardThemes";
 import CardModal, { dueStatus } from "./CardModal";
 import { progress } from "./CardChecklists";
 import ActivityFeed from "./ActivityFeed";
@@ -103,6 +110,20 @@ export default function BoardView({
   const [boardActivity, setBoardActivity] = useState<ActivityItemDto[]>([]);
   const [view, setView] = useState<"board" | "calendar" | "timeline">("board");
   const colorblind = useColorblindMode();
+  const densityMode = useDensityMode();
+  const roomy = densityMode === "comfortable";
+  // Board theme: seeded from the board snapshot, edited locally for instant
+  // preview, then persisted via PATCH /api/boards/:id/theme.
+  const [themeId, setThemeId] = useState<string>(DEFAULT_BOARD_THEME);
+  const [customAccent, setCustomAccent] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!data) return;
+    setThemeId(data.board.theme);
+    setCustomAccent(data.board.customAccentHex ?? null);
+  }, [data]);
+
+  const theme: BoardTheme = resolveBoardTheme(themeId, customAccent);
 
   // Filter state is debounced so typing in the search box does not fire a
   // request per keystroke, while select/chip changes settle almost instantly.
@@ -436,15 +457,106 @@ export default function BoardView({
             aria-pressed={colorblind}
             onClick={() => setColorblindMode(!colorblind)}
             title="Overlay distinct patterns and text labels so label meaning never relies on colour alone"
-            className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+            className={`flex items-center gap-1.5 rounded-lg border-2 px-2.5 py-1.5 text-xs font-semibold transition ${
               colorblind
-                ? "border-indigo-600 bg-indigo-600 text-white"
-                : "border-slate-300 text-slate-600 hover:bg-slate-50"
+                ? "border-indigo-700 bg-indigo-600 text-white shadow-sm"
+                : "border-slate-400 bg-white text-slate-700 hover:bg-slate-100"
             }`}
           >
-            <span aria-hidden="true">◨</span>
-            Pattern mode
+            <span
+              aria-hidden="true"
+              className={`h-3 w-3 rounded-sm ${
+                colorblind ? "cb-pat-diag bg-indigo-300" : "border border-slate-400"
+              }`}
+            />
+            {colorblind ? "Pattern mode: on" : "Pattern mode: off"}
           </button>
+          <button
+            type="button"
+            data-testid="density-toggle"
+            aria-pressed={roomy}
+            onClick={() => setDensityMode(roomy ? "compact" : "comfortable")}
+            title="Toggle compact and comfortable spacing"
+            className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-50"
+          >
+            {roomy ? "Comfortable" : "Compact"}
+          </button>
+          <div className="flex items-center gap-1.5 rounded-lg border border-slate-300 px-2 py-1 text-xs text-slate-600">
+            <label htmlFor="board-theme-select" className="font-medium">
+              Theme
+            </label>
+            <select
+              id="board-theme-select"
+              data-testid="board-theme-select"
+              aria-label="Board theme"
+              value={themeId}
+              disabled={!canModerate}
+              onChange={(event) => {
+                const next = event.target.value;
+                setThemeId(next);
+                void run(() =>
+                  updateBoardTheme(boardId, {
+                    theme: next as BoardTheme["id"],
+                    customAccentHex: customAccent,
+                  }),
+                );
+              }}
+              className="rounded border-0 bg-transparent text-xs focus:outline-none disabled:opacity-60"
+            >
+              {BOARD_THEMES.map((preset) => (
+                <option key={preset.id} value={preset.id}>
+                  {preset.label}
+                </option>
+              ))}
+            </select>
+            <span
+              aria-hidden="true"
+              className="h-3.5 w-3.5 rounded-full border border-slate-300"
+              style={{ backgroundColor: theme.accent }}
+            />
+            <label htmlFor="board-theme-accent" className="sr-only">
+              Custom accent colour
+            </label>
+            <input
+              id="board-theme-accent"
+              data-testid="board-theme-accent"
+              type="color"
+              aria-label="Custom accent colour"
+              value={customAccent ?? theme.accent}
+              disabled={!canModerate}
+              onChange={(event) => {
+                const hex = event.target.value;
+                setCustomAccent(hex);
+                void run(() =>
+                  updateBoardTheme(boardId, {
+                    theme: themeId as BoardTheme["id"],
+                    customAccentHex: hex,
+                  }),
+                );
+              }}
+              className="h-5 w-5 cursor-pointer rounded border border-slate-300 bg-transparent p-0 disabled:opacity-60"
+            />
+            {customAccent ? (
+              <button
+                type="button"
+                disabled={!canModerate}
+                onClick={() => {
+                  setCustomAccent(null);
+                  void run(() =>
+                    updateBoardTheme(boardId, {
+                      theme: themeId as BoardTheme["id"],
+                      customAccentHex: null,
+                    }),
+                  );
+                }}
+                className="rounded px-1 text-slate-400 transition hover:text-slate-900 disabled:opacity-40"
+                aria-label="Reset accent to theme default"
+                title="Reset accent"
+              >
+                ✕
+              </button>
+            ) : null}
+          </div>
         </div>
       </div>
 
@@ -515,7 +627,19 @@ export default function BoardView({
         onDragEnd={(event) => void onDragEnd(event)}
         onDragCancel={() => setActiveDrag(null)}
       >
-        <div className="board-scroll-x flex items-start gap-2.5 overflow-x-auto rounded-2xl bg-gradient-to-br from-indigo-700 via-blue-700 to-sky-800 p-2.5 shadow-inner">
+        <div
+          className={`board-scroll-x flex items-start overflow-x-auto rounded-2xl shadow-inner ${
+            roomy ? "gap-4 p-4" : "gap-2.5 p-2.5"
+          }`}
+          style={
+            {
+              backgroundImage: `linear-gradient(135deg, ${theme.backdrop[0]}, ${theme.backdrop[1]}, ${theme.backdrop[2]})`,
+              "--board-scroll-track": theme.scrollTrack,
+              "--board-scroll-thumb": theme.scrollThumb,
+              "--board-scroll-thumb-hover": theme.scrollThumbHover,
+            } as CSSProperties
+          }
+        >
           <SortableContext
             items={(data?.lists ?? []).map((list) => `list:${list.id}`)}
             strategy={horizontalListSortingStrategy}
@@ -524,6 +648,8 @@ export default function BoardView({
               <SortableListColumn
                 key={list.id}
                 list={list}
+                theme={theme}
+                roomy={roomy}
                 disabled={!canDrag}
                 canEdit={canEdit}
                 onRename={(name) => run(() => updateList(list.id, { name }))}
@@ -627,6 +753,8 @@ function applyCardMove(state: BoardDetailResponse, intent: CardMoveIntent): Boar
 
 function SortableListColumn(props: {
   list: ListWithCards;
+  theme: BoardTheme;
+  roomy: boolean;
   disabled: boolean;
   canEdit: boolean;
   onRename: (name: string) => void;
@@ -634,7 +762,7 @@ function SortableListColumn(props: {
   onCreateCard: (title: string) => void;
   onOpenCard: (cardId: string) => void;
 }): JSX.Element {
-  const { list, disabled, canEdit } = props;
+  const { list, theme, roomy, disabled, canEdit } = props;
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: `list:${list.id}`,
     data: { type: "list", listId: list.id } satisfies DragData,
@@ -653,7 +781,9 @@ function SortableListColumn(props: {
       style={style}
       data-testid="list-column"
       data-list-name={list.name}
-      className="flex w-64 shrink-0 flex-col gap-1.5 rounded-xl bg-slate-100 p-2.5 shadow-sm ring-1 ring-slate-300"
+      className={`flex w-64 shrink-0 flex-col rounded-xl ${
+        roomy ? "gap-2.5 p-3.5" : "gap-1.5 p-2.5"
+      } ${theme.listSurface} ${theme.listRing}`}
     >
       <ListHeader
         list={list}
@@ -669,12 +799,18 @@ function SortableListColumn(props: {
         items={list.cards.map((card) => `card:${card.id}`)}
         strategy={verticalListSortingStrategy}
       >
-        <ul className="board-column-scroll flex max-h-[70vh] min-h-8 flex-col gap-1.5 overflow-y-auto pr-0.5">
+        <ul
+          className={`board-column-scroll flex max-h-[70vh] min-h-8 flex-col overflow-y-auto pr-0.5 ${
+            roomy ? "gap-2.5" : "gap-1.5"
+          }`}
+        >
           {list.cards.map((card) => (
             <SortableCardItem
               key={card.id}
               card={card}
               listId={list.id}
+              theme={theme}
+              roomy={roomy}
               disabled={disabled}
               onOpen={props.onOpenCard}
             />
@@ -777,11 +913,15 @@ function ListHeader({
 function SortableCardItem({
   card,
   listId,
+  theme,
+  roomy,
   disabled,
   onOpen,
 }: {
   card: CardDto;
   listId: string;
+  theme: BoardTheme;
+  roomy: boolean;
   disabled: boolean;
   onOpen: (cardId: string) => void;
 }): JSX.Element {
@@ -816,7 +956,9 @@ function SortableCardItem({
         data-testid="card"
         data-card-title={card.title}
         {...listeners}
-        className="w-full cursor-grab rounded-lg bg-white px-2.5 py-1.5 text-left text-sm shadow-sm ring-1 ring-slate-300 transition hover:ring-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 active:cursor-grabbing"
+        className={`w-full cursor-grab rounded-lg text-left text-sm shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 active:cursor-grabbing ${
+          roomy ? "px-3 py-2.5" : "px-2.5 py-1.5"
+        } ${theme.cardSurface} ${theme.cardRing}`}
       >
         {card.labels.length > 0 ? (
           <span className="mb-1 flex flex-wrap items-center gap-1">
@@ -826,11 +968,11 @@ function SortableCardItem({
                   key={label.id}
                   data-testid="card-label-chip"
                   title={label.name}
-                  className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[10px] font-medium leading-none text-slate-700"
+                  className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[10px] font-semibold leading-none text-slate-800 shadow-sm"
                 >
                   <span
                     aria-hidden="true"
-                    className={`h-2.5 w-2.5 shrink-0 rounded-sm ${labelColorClass(label.color)} ${labelPatternClass(label.color)}`}
+                    className={`h-3 w-3 shrink-0 rounded-sm ring-1 ring-slate-900/30 ${labelColorClass(label.color)} ${labelPatternClass(label.color)}`}
                   />
                   <span className="max-w-[6rem] truncate">{label.name}</span>
                 </span>

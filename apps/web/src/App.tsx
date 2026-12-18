@@ -1,13 +1,43 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import AuthScreen from "./components/AuthScreen";
 import Dashboard from "./components/Dashboard";
 import NotificationBell from "./components/NotificationBell";
 import { useAuth } from "./hooks/useAuth";
+import { getMyPreferences, updateMyPreferences } from "./lib/api";
+import { hydrateUiPreferences, setPreferenceSync } from "./lib/colorblind";
 
 export default function App(): JSX.Element {
   const auth = useAuth();
   const [openBoardId, setOpenBoardId] = useState<string | null>(null);
   const [openCardId, setOpenCardId] = useState<string | null>(null);
+
+  // Server-side preferences are the source of truth when signed in: hydrate the
+  // local store on auth load, and persist future toggles via PATCH.
+  useEffect(() => {
+    if (auth.status !== "authed") {
+      setPreferenceSync(null);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await getMyPreferences();
+        if (cancelled) return;
+        hydrateUiPreferences({
+          colorblindPatternMode: res.preferences.colorblindPatternMode,
+          densityMode: res.preferences.densityMode,
+        });
+      } catch {
+        // Keep the local cache when the server read fails.
+      }
+    })();
+    setPreferenceSync((patch) => {
+      void updateMyPreferences(patch).catch(() => {});
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [auth.status]);
 
   /** Deep-link target from the notification inbox. */
   function navigateTo(boardId: string, cardId: string | null): void {

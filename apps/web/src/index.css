@@ -40,30 +40,34 @@ a:focus-visible,
  * translucent rounded-pill look via the WebKit pseudo-elements, with Firefox's
  * standard `scrollbar-width`/`scrollbar-color` fallback. Default arrow buttons
  * are removed on both axes.
+ *
+ * The board canvas reads its colours from CSS custom properties set by the
+ * active board theme (`--board-scroll-*`) so the scrollbar stays in harmony
+ * with the backdrop; sensible fallbacks apply otherwise.
  */
 
 /* --- Horizontal board scrollbar ---------------------------------------- */
 .board-scroll-x {
-  /* Firefox: thumb + track. */
   scrollbar-width: thin;
-  scrollbar-color: rgba(226, 232, 240, 0.6) rgba(255, 255, 255, 0.15);
+  scrollbar-color: var(--board-scroll-thumb, rgba(226, 232, 240, 0.6))
+    var(--board-scroll-track, rgba(255, 255, 255, 0.15));
 }
 .board-scroll-x::-webkit-scrollbar {
   height: 12px;
 }
 .board-scroll-x::-webkit-scrollbar-track {
-  background: rgba(255, 255, 255, 0.15);
+  background: var(--board-scroll-track, rgba(255, 255, 255, 0.15));
   border-radius: 9999px;
 }
 .board-scroll-x::-webkit-scrollbar-thumb {
   /* Transparent border + content-box clip gives the pill some breathing room. */
-  background-color: rgba(226, 232, 240, 0.6);
+  background-color: var(--board-scroll-thumb, rgba(226, 232, 240, 0.6));
   border: 3px solid transparent;
   background-clip: content-box;
   border-radius: 9999px;
 }
 .board-scroll-x::-webkit-scrollbar-thumb:hover {
-  background-color: rgba(248, 250, 252, 0.9);
+  background-color: var(--board-scroll-thumb-hover, rgba(248, 250, 252, 0.9));
 }
 .board-scroll-x::-webkit-scrollbar-corner {
   background: transparent;
@@ -109,107 +113,108 @@ a:focus-visible,
  * Each label colour maps to one distinct geometric pattern (see
  * src/lib/labelColors.ts). Every pattern is dual-tone (light + dark strokes) so
  * it reads on both light (yellow, sky) and dark (blue, green, slate) swatches,
- * which means label meaning never relies on hue alone.
+ * with deliberately strong opacity so the cue is unmistakable rather than
+ * subtle - label meaning never relies on hue alone.
  */
 .cb-pat-stripes {
   background-image: repeating-linear-gradient(
     45deg,
-    rgba(255, 255, 255, 0.85) 0 1.5px,
-    rgba(0, 0, 0, 0.3) 1.5px 3px,
-    transparent 3px 6px
+    rgba(255, 255, 255, 0.95) 0 2px,
+    rgba(0, 0, 0, 0.55) 2px 4px,
+    transparent 4px 7px
   );
 }
 .cb-pat-diag {
   background-image: repeating-linear-gradient(
     -45deg,
-    rgba(0, 0, 0, 0.5) 0 2px,
-    rgba(255, 255, 255, 0.8) 2px 3.5px,
-    transparent 3.5px 7px
+    rgba(0, 0, 0, 0.75) 0 2.5px,
+    rgba(255, 255, 255, 0.95) 2.5px 4.5px,
+    transparent 4.5px 8px
   );
 }
 .cb-pat-bands {
   background-image: repeating-linear-gradient(
     90deg,
-    rgba(0, 0, 0, 0.45) 0 2.5px,
-    rgba(255, 255, 255, 0.8) 2.5px 4px,
-    transparent 4px 8px
+    rgba(0, 0, 0, 0.7) 0 3px,
+    rgba(255, 255, 255, 0.95) 3px 5px,
+    transparent 5px 9px
   );
 }
 .cb-pat-hlines {
   background-image: repeating-linear-gradient(
     0deg,
-    rgba(255, 255, 255, 0.85) 0 2px,
-    rgba(0, 0, 0, 0.35) 2px 3.5px,
-    transparent 3.5px 7px
+    rgba(255, 255, 255, 0.95) 0 2.5px,
+    rgba(0, 0, 0, 0.6) 2.5px 4.5px,
+    transparent 4.5px 8px
   );
 }
 .cb-pat-dots {
   background-image: radial-gradient(
     circle,
-    rgba(255, 255, 255, 0.95) 0 1px,
-    rgba(0, 0, 0, 0.4) 1px 1.7px,
-    transparent 1.7px
+    rgba(255, 255, 255, 1) 0 1.4px,
+    rgba(0, 0, 0, 0.7) 1.4px 2.3px,
+    transparent 2.3px
   );
-  background-size: 6px 6px;
+  background-size: 7px 7px;
 }
 .cb-pat-crosshatch {
   background-image: repeating-linear-gradient(
       45deg,
-      rgba(255, 255, 255, 0.75) 0 1.5px,
-      transparent 1.5px 5px
+      rgba(255, 255, 255, 0.9) 0 2px,
+      transparent 2px 6px
     ),
     repeating-linear-gradient(
       -45deg,
-      rgba(0, 0, 0, 0.45) 0 1.5px,
-      transparent 1.5px 5px
+      rgba(0, 0, 0, 0.7) 0 2px,
+      transparent 2px 6px
     );
 }
 .cb-pat-grid {
-  background-image: linear-gradient(rgba(255, 255, 255, 0.8) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(0, 0, 0, 0.5) 1px, transparent 1px);
-  background-size: 6px 6px;
+  background-image: linear-gradient(rgba(255, 255, 255, 0.95) 1.5px, transparent 1.5px),
+    linear-gradient(90deg, rgba(0, 0, 0, 0.75) 1.5px, transparent 1.5px);
+  background-size: 7px 7px;
 }
 .cb-pat-checker {
   background-image: repeating-conic-gradient(
-    rgba(255, 255, 255, 0.9) 0% 25%,
-    rgba(0, 0, 0, 0.35) 0% 50%
+    rgba(255, 255, 255, 0.98) 0% 25%,
+    rgba(0, 0, 0, 0.6) 0% 50%
   );
-  background-size: 7px 7px;
+  background-size: 8px 8px;
 }
 .cb-pat-rings {
   background-image: repeating-radial-gradient(
     circle,
-    rgba(255, 255, 255, 0.9) 0 1px,
-    rgba(0, 0, 0, 0.35) 1px 2px,
-    transparent 2px 5px
+    rgba(255, 255, 255, 0.98) 0 1.4px,
+    rgba(0, 0, 0, 0.6) 1.4px 2.6px,
+    transparent 2.6px 6px
   );
 }
 .cb-pat-weave {
   background-image: repeating-linear-gradient(
       0deg,
-      rgba(255, 255, 255, 0.7) 0 1px,
-      transparent 1px 4px
+      rgba(255, 255, 255, 0.9) 0 1.6px,
+      transparent 1.6px 5px
     ),
     repeating-linear-gradient(
       90deg,
-      rgba(0, 0, 0, 0.4) 0 1px,
-      transparent 1px 4px
+      rgba(0, 0, 0, 0.7) 0 1.6px,
+      transparent 1.6px 5px
     );
 }
 .cb-pat-plaid {
   background-image: repeating-linear-gradient(
       0deg,
-      rgba(255, 255, 255, 0.6) 0 1.5px,
-      transparent 1.5px 5px
+      rgba(255, 255, 255, 0.85) 0 2px,
+      transparent 2px 6px
     ),
     repeating-linear-gradient(
       90deg,
-      rgba(0, 0, 0, 0.45) 0 1.5px,
-      transparent 1.5px 5px
+      rgba(0, 0, 0, 0.7) 0 2px,
+      transparent 2px 6px
     ),
     repeating-linear-gradient(
       45deg,
-      rgba(255, 255, 255, 0.35) 0 1px,
-      transparent 1px 6px
+      rgba(255, 255, 255, 0.5) 0 1.5px,
+      transparent 1.5px 7px
     );
 }
