@@ -17,9 +17,10 @@ import {
   KeyboardSensor,
   PointerSensor,
   closestCorners,
+  pointerWithin,
   useSensor,
   useSensors,
-  useDroppable,
+  type CollisionDetection,
   type DragEndEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
@@ -67,6 +68,24 @@ import AutomationsPanel from "./AutomationsPanel";
 import FilterBar, { EMPTY_BOARD_FILTER, type BoardFilterValue } from "./FilterBar";
 import CalendarView from "./CalendarView";
 import TimelineView, { type TimelinePatch } from "./TimelineView";
+
+/**
+ * Collision detection for the board.
+ *
+ * `closestCorners` alone resolves to the tall list column droppable when a card
+ * is dropped near the top of a column (the column's corners are nearest), so a
+ * card-to-card drop would be read as a drop on the column. Prefer whatever is
+ * directly under the pointer - the card first, then the column - and fall back
+ * to nearest-by-corners for keyboard drags (which have no pointer).
+ */
+const boardCollisionDetection: CollisionDetection = (args) => {
+  const within = pointerWithin(args);
+  if (within.length > 0) {
+    const card = within.find((collision) => String(collision.id).startsWith("card:"));
+    return card ? [card] : within;
+  }
+  return closestCorners(args);
+};
 
 type DragData =
   | { type: "list"; listId: string }
@@ -966,7 +985,7 @@ export default function BoardView({
       {view === "board" ? (
         <DndContext
           sensors={sensors}
-        collisionDetection={closestCorners}
+        collisionDetection={boardCollisionDetection}
         onDragStart={onDragStart}
         onDragEnd={(event) => void onDragEnd(event)}
         onDragCancel={() => setActiveDrag(null)}
@@ -1175,10 +1194,12 @@ function SortableListColumn(props: {
   onOpenCard: (cardId: string) => void;
 }): JSX.Element {
   const { list, theme, roomy, disabled, canEdit } = props;
-  // Highlight the column body while a card hovers over it (replaces the old
-  // static "drop here" filler box).
-  const { setNodeRef: setDropRef, isOver } = useDroppable({ id: `drop:${list.id}` });
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+  // NOTE: the column itself is the droppable (sortable, data.type === "list").
+  // Do NOT add a separate droppable over the card list: dnd-kit would resolve
+  // `over` to it instead of the card droppables, and its data carries no
+  // DragData, which silently breaks same-list reordering, cross-list moves and
+  // drops into empty lists. `isOver` drives the drag-over highlight instead.
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging, isOver } = useSortable({
     id: `list:${list.id}`,
     data: { type: "list", listId: list.id } satisfies DragData,
     disabled,
@@ -1221,7 +1242,6 @@ function SortableListColumn(props: {
         strategy={verticalListSortingStrategy}
       >
         <ul
-          ref={setDropRef}
           className={`board-column-scroll flex max-h-[70vh] min-h-8 flex-col overflow-y-auto rounded-lg pr-0.5 ${
             roomy ? "gap-2.5" : "gap-1.5"
           } ${isOver ? "ring-2 ring-indigo-400" : ""}`}
